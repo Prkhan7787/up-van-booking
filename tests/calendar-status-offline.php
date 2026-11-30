@@ -82,7 +82,7 @@ statusCheck(str_contains($source,"'closed_rejected'"),'display includes rejected
 $pdo->requests=[];
 foreach(['submitted','pending_approval','awaiting_assignment','closed_rejected'] as $i=>$state) $pdo->requests[]=array_replace($request,['booking_id'=>$i+1,'workflow_status'=>$state]);
 ob_start();(new App\Controllers\BookingCalendarController(null,$service))->index($admin);$workflowPage=ob_get_clean();
-foreach (['รอตรวจสอบ'=>'bg-blue-600','รออนุมัติ'=>'bg-yellow-500','อนุมัติแล้ว'=>'bg-green-600','ไม่อนุมัติ'=>'bg-red-600'] as $label=>$color) statusCheck(str_contains($workflowPage,$label) && str_contains($workflowPage,$color),'workflow label and color rendered: '.$label);
+foreach (['รอตรวจสอบ'=>'bg-blue-600','รอการลงนาม'=>'bg-yellow-500','อนุมัติแล้ว'=>'bg-green-600','ไม่อนุมัติ'=>'bg-red-600'] as $label=>$color) statusCheck(str_contains($workflowPage,$label) && str_contains($workflowPage,$color),'workflow label and color rendered: '.$label);
 statusCheck(substr_count($workflowPage,'data-calendar-request=')===4,'render all four requests on the same day');
 $days=$month();
 statusCheck(count($days[13]['requests'])===4,'all four workflows coexist on the same day');

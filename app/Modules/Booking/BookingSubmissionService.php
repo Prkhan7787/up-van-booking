@@ -87,10 +87,6 @@ final class BookingSubmissionService
         $updates=[];$changed=[];
         $editable=['travel_type','requester_name','requester_position','requester_affiliation','requester_phone','purpose','destination','additional_details','expense_source','expense_source_details','pickup_person_name','pickup_person_phone','pickup_location','pickup_at','dropoff_location','dropoff_at','coordinator_name','coordinator_phone','requested_start_at','requested_end_at','passenger_count','a4_request_data'];
         $draft = A4RequestSnapshot::section3($current['a4_request_data'] ?? null, 'section3_draft');
-        if ($forward && (new AuthorizationPolicy())->allows($actor->roles, 'booking.section3_draft.edit')) {
-            $submittedDraft = BookingApprovalService::section3($post, true);
-            $draft = array_filter($submittedDraft, static fn(string $value): bool => $value !== '') ? $submittedDraft : [];
-        }
         $updatedSnapshot = $fields['a4_request_data'];
         if ($draft !== []) $updatedSnapshot = A4RequestSnapshot::withSection3($updatedSnapshot, 'section3_draft', $draft);
         $oldRegistration = A4RequestSnapshot::registrationText($current['a4_request_data'] ?? null);
@@ -131,6 +127,10 @@ final class BookingSubmissionService
         $routeChanged=$input->vehicleId!==$oldVehicleId||array_key_exists('requested_start_at',$updates)||array_key_exists('requested_end_at',$updates);
         if(($routeChanged || $forward)&&BookingRequestCompleteness::hasSchedule($fields+['requested_vehicle_id'=>$input->vehicleId])&&($repo->hasRequestConflict($input->vehicleId,$fields['requested_start_at'],$fields['requested_end_at'],$id)||$repo->hasAssignmentConflict($input->vehicleId,$fields['requested_start_at'],$fields['requested_end_at'])))throw new \DomainException('BOOKING_WINDOW_CONFLICT');
         if($changed===[])return ['id'=>$id,'version'=>$expectedVersion,'changed_fields'=>[]];
+        $edited = json_decode($updatedSnapshot,true,32,JSON_THROW_ON_ERROR);
+        $edited['last_review'] = ['actor'=>$actor->userId, 'at'=>gmdate('c')];
+        $updates['a4_request_data'] = json_encode($edited, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if (strlen($updates['a4_request_data']) > 170000) throw new \DomainException('BOOKING_PAYLOAD_TOO_LARGE');
         if(!$repo->saveOfficerEdit($id,$expectedVersion,$actor->userId,$input->vehicleId,$updates))throw new \DomainException('BOOKING_VERSION_CONFLICT');
         $repo->auditOfficerEdit($id,$actor->userId,$changed,$expectedVersion,$expectedVersion+1);
         return ['id'=>$id,'version'=>$expectedVersion+1,'changed_fields'=>$changed];

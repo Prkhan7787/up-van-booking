@@ -14,7 +14,7 @@ try {TravelEstimate::calculate(100,100,100,0.0,40.0);throw new RuntimeException(
 $fixture=json_encode([['OilDateNow'=>'13/11/2569','OilPriceDate'=>'10/11/2569','OilPriceTime'=>'20:35','OilRemark2'=>'ราคามีผล ณ วันที่ 11 พ.ย. 69 เวลา 05.00 น.','OilList'=>json_encode([['OilName'=>'ไฮดีเซล S','PriceToday'=>40.79],['OilName'=>'ชนิดที่ไม่มีราคา','PriceToday'=>0]],JSON_UNESCAPED_UNICODE)]],JSON_UNESCAPED_UNICODE);
 $price=TravelEstimate::bangchakPrices($fixture,strtotime('2026-11-13T12:00:00+07:00'));
 checkTravel(($price['prices']['ไฮดีเซล S']??null)===40.79 && !isset($price['prices']['ชนิดที่ไม่มีราคา']) && str_contains($price['effective_note'],'11 พ.ย.'),'nested Bangchak OilList and effective-date remark parsed without guessing');
-$temp=dirname(__DIR__).'/storage/cache/up-van-price-test-'.bin2hex(random_bytes(4)).'.json';
+$temp=sys_get_temp_dir().'/up-van-price-test-'.bin2hex(random_bytes(4)).'.json';
 $calls=0;$fetch=static function()use(&$calls,$fixture){$calls++;return $fixture;};
 try {BangchakPriceFeed::read($temp,$fetch,strtotime('2026-11-13T12:00:00+07:00'));checkTravel(is_file($temp),'fuel feed cache file is written');BangchakPriceFeed::read($temp,$fetch,strtotime('2026-11-13T12:00:00+07:00'));checkTravel($calls===1,'fuel feed cache avoids second API fetch');}
 finally {@unlink($temp);}
@@ -42,7 +42,7 @@ $travelJs=file_get_contents(dirname(__DIR__).'/public/assets/travel-estimate.js'
 $travelCss=file_get_contents(dirname(__DIR__).'/resources/css/app.css');
 $frontController=file_get_contents(dirname(__DIR__).'/public/index.php');
 checkTravel(str_contains($travelView,'leaflet@1.9.4') && str_contains($travelJs,'tile.openstreetmap.org/{z}/{x}/{y}.png') && str_contains($travelJs,'OpenStreetMap contributors'),'Leaflet and attributed OSM tile layer are configured');
-checkTravel(str_contains($travelView,'เครื่องมือภายในสำหรับผู้ดูแลระบบ') && !str_contains($travelView,'ขั้นตอนที่ 2 จาก 3'),'calculation page is described as an Admin-only internal tool, not a requester workflow step');
+checkTravel(str_contains($travelView,'เครื่องมือภายในสำหรับเจ้าหน้าที่รถและผู้ดูแลระบบ') && !str_contains($travelView,'ขั้นตอนที่ 2 จาก 3'),'calculation page is described as an Officer/Admin internal calculation tool');
 checkTravel(str_contains($frontController,"'/bookings/calendar'") && str_contains($frontController,'$calculationPage ?') && str_contains($frontController,'$mapConnectSources') && str_contains($frontController,"'self' https://photon.komoot.io"),'Calendar CSP keeps its browser connections same-origin/Photon while only the Admin calculation page connects directly to OSRM');
 checkTravel(!str_contains($travelView,'data-map-key') && !str_contains($travelView,'MAP_KEY_NOT_CONFIGURED') && !str_contains($travelView,'Google Maps') && !str_contains($travelJs,'maps.googleapis.com') && !str_contains($frontController,'UP_VAN_GOOGLE_MAPS_BROWSER_KEY'),'Google Maps key/API gate is removed');
 checkTravel(str_contains($travelJs,'router.project-osrm.org') && str_contains($travelJs,'if (!localRouting)') && str_contains($travelJs,'แตะหรือคลิกเพื่อเลือกจุด') && str_contains($travelJs,'photon.komoot.io/api/'),'Photon search and localhost-only OSRM are configured');
@@ -64,7 +64,7 @@ foreach($cases as $name=>$bad){
     $rejected=false;try{TravelEstimate::bangchakPrices($bad,$testNow);}catch(Throwable){$rejected=true;}
     checkTravel($rejected,'feed rejects '.$name);
 }
-$failurePath=dirname(__DIR__).'/storage/cache/up-van-feed-failure-'.bin2hex(random_bytes(4)).'.json';
+$failurePath=sys_get_temp_dir().'/up-van-feed-failure-'.bin2hex(random_bytes(4)).'.json';
 try{
     $calls=0;$fetch=static function()use(&$calls,$fixture){$calls++;return $fixture;};
     $first=BangchakPriceFeed::read($failurePath,$fetch,$testNow);

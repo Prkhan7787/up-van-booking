@@ -1,1 +1,7 @@
 *.sql text eol=lf
+
+# Preserve the exact historical bytes required by pinned migration checksums.
+database/migrations/001_identity.sql -text !eol
+database/migrations/002_booking_design.sql -text !eol
+database/seeds/003_roles.sql -text !eol
+database/drafts/007_vehicle_fuel_details.sql -text !eol

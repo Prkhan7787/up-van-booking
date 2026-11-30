@@ -14,16 +14,18 @@ final class DriverScheduleService
     public function listing(AuthenticatedPrincipal $actor): array
     {
         $this->authorize($actor);
-        return ['linked'=>$this->schedule->isLinked($actor->userId),'assignments'=>$this->schedule->listOwnAssignments($actor->userId)];
+        $owner = in_array('admin', $actor->roles, true) ? null : $actor->userId;
+        return ['linked'=>$owner === null || $this->schedule->isLinked($owner),'assignments'=>$this->schedule->listAssignments($owner)];
     }
 
     public function detail(AuthenticatedPrincipal $actor, int $assignmentId): array
     {
         $this->authorize($actor);
         if ($assignmentId < 1) throw new DriverAssignmentNotFoundException();
-        $assignment = $this->schedule->findOwnAssignment($actor->userId, $assignmentId);
+        $owner = in_array('admin', $actor->roles, true) ? null : $actor->userId;
+        $assignment = $this->schedule->findAssignment($owner, $assignmentId);
         if ($assignment === null) throw new DriverAssignmentNotFoundException();
-        $assignment['passengers'] = $this->schedule->listPassengersForOwnAssignment($actor->userId, $assignmentId);
+        $assignment['passengers'] = $this->schedule->listAssignmentPassengers($owner, $assignmentId);
         return $assignment;
     }
 

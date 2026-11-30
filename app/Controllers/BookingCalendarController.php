@@ -68,7 +68,7 @@ final class BookingCalendarController
             'pageTitle'=>'ปฏิทินการใช้รถ','activeNav'=>'booking-calendar','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,
             'month'=>is_string($month)?$month:$defaultMonth,'days'=>$days,'showCounts'=>$showCounts,'quote'=>$quote,'window'=>$window,'dates'=>$dates,'error'=>$error,
             'vehicles'=>$vehicles,'selectedVehicle'=>$selectedVehicle,'vehicleId'=>$vehicleId,'vehicleUnavailable'=>$vehicleUnavailable,
-            'canPrepareForm'=>(new AuthorizationPolicy())->allows($actor->roles,'travel_estimate.view'),
+            'canPrepareForm'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.submit_own'),
         ]);
     }
 }

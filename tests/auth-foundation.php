@@ -148,7 +148,7 @@ authCheck($sessions->claims(29800) === null, 'Absolute timeout expires exactly a
 
 $policy = new AuthorizationPolicy();
 $authorization = new AuthorizationMiddleware($policy);
-authCheck($policy->allows(['admin'], 'booking.decision'), 'Admin has explicit decision permission');
+authCheck(!$policy->allows(['admin'], 'booking.decision'), 'Admin cannot make an internal decision');
 authCheck(!$policy->allows(['requester'], 'users.manage'), 'Requester cannot manage users');
 authCheck(!$policy->allows(['unknown_role'], 'users.manage') && !$policy->allows(['admin'], 'unknown.permission'), 'Unknown roles and permissions deny by default');
 authCheck(expectAuthorizationDenied(fn() => $authorization->requirePermission(null, 'users.manage')), 'Unauthenticated access is denied');

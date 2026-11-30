@@ -6,5 +6,5 @@
     <?php else: ?>
         <p class="mt-4 text-slate-700">งานที่ได้รับมอบหมายและเปิดให้ดู: <strong><?= e((string)$assignmentCount) ?></strong> รายการ</p>
     <?php endif; ?>
-    <a href="/driver/schedule" class="mt-6 inline-flex min-h-11 items-center rounded-xl bg-up px-5 py-3 font-bold text-white hover:bg-up-900">ดูตารางงานของฉัน</a>
+    <a href="/driver/schedule" class="mt-6 inline-flex min-h-11 items-center rounded-xl bg-up px-5 py-3 font-bold text-white hover:bg-up-900">ดูตารางงานขับรถ</a>
 </section>

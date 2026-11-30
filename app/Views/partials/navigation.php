@@ -20,13 +20,23 @@ $navigationPolicy = new App\Services\AuthorizationPolicy();
                 <?php endif; ?>
                 <a class="inline-flex min-h-11 items-center rounded-lg px-4 py-2.5 text-sm font-semibold <?= ($activeNav ?? '') === 'my-requests' ? 'bg-up text-white' : 'text-slate-700 hover:bg-slate-100' ?>" href="/my/booking-requests">คำร้องของฉัน</a>
                 <?php if ($navigationPolicy->allows($navigationRoles, 'calendar.view')): ?>
-                    <a class="inline-flex min-h-11 items-center rounded-lg px-4 py-2.5 text-sm font-semibold <?= ($activeNav ?? '') === 'booking-calendar' ? 'bg-up text-white' : 'text-slate-700 hover:bg-slate-100' ?>" href="/bookings/calendar">ขอใช้รถ</a>
+                    <a class="inline-flex min-h-11 items-center rounded-lg px-4 py-2.5 text-sm font-semibold <?= ($activeNav ?? '') === 'booking-calendar' ? 'bg-up text-white' : 'text-slate-700 hover:bg-slate-100' ?>" href="/bookings/calendar">ปฏิทิน</a>
+                <?php endif; ?>
+                <?php if ($navigationPolicy->allows($navigationRoles, 'form.preview.view')): ?>
+                    <a class="inline-flex min-h-11 items-center px-3 font-semibold text-up" href="/form-preview">ขอใช้รถ</a>
+                <?php endif; ?>
+                <?php if ($navigationPolicy->allows($navigationRoles, 'reports.view')): ?>
+                    <a class="inline-flex min-h-11 items-center px-3 font-semibold text-up" href="/bookings/admin">คำร้องทั้งหมด</a>
+                    <a class="inline-flex min-h-11 items-center px-3 font-semibold text-up" href="/reports">รายงาน</a>
+                <?php endif; ?>
+                <?php if ($navigationPolicy->allows($navigationRoles, 'travel_estimate.view')): ?>
+                <a class="inline-flex min-h-11 items-center rounded-lg px-4 font-semibold text-up" href="/bookings/travel-estimate">ระบบคำนวณ</a>
                 <?php endif; ?>
                 <?php if ($navigationPolicy->allows($navigationRoles, 'travel_estimate.view')): ?>
                     <a class="inline-flex min-h-11 items-center rounded-lg px-4 py-2.5 text-sm font-semibold <?= ($activeNav ?? '') === 'travel-estimate' ? 'bg-up text-white' : 'text-slate-700 hover:bg-slate-100' ?>" href="/bookings/travel-estimate">แผนที่และคำนวณค่าเดินทาง</a>
                 <?php endif; ?>
                 <?php if ($navigationPolicy->allows($navigationRoles, 'booking.director_queue.view')): ?>
-                    <a class="inline-flex min-h-11 items-center rounded-lg px-4 py-2.5 text-sm font-semibold <?= ($activeNav ?? '') === 'director-approval' ? 'bg-up text-white' : 'text-slate-700 hover:bg-slate-100' ?>" href="/director/approval-requests">คำร้องรออนุมัติ</a>
+                    <a class="inline-flex min-h-11 items-center rounded-lg px-4 py-2.5 text-sm font-semibold <?= ($activeNav ?? '') === 'director-approval' ? 'bg-up text-white' : 'text-slate-700 hover:bg-slate-100' ?>" href="/executive/documents">ติดตามการลงนาม</a>
                 <?php endif; ?>
                 <?php if ($navigationPolicy->allows($navigationRoles, 'booking.officer_queue.view')): ?>
                     <a class="inline-flex min-h-11 items-center rounded-lg px-4 py-2.5 text-sm font-semibold <?= ($activeNav ?? '') === 'booking-officer' ? 'bg-up text-white' : 'text-slate-700 hover:bg-slate-100' ?>" href="/officer/booking-requests">คำร้องงานยานพาหนะ</a>

@@ -178,3 +178,9 @@ input:checked::after, .circle.checked::after { content: ''; position: absolute; 
 @media screen {
     #booking-forward [aria-invalid="true"] { outline: 2px solid #b42318; outline-offset: -1px; }
 }
+
+.signature-record { color:#402266; border-top:1px solid #cdbedf; font-size:10pt; }
+.signature-record p { margin:0; }
+.pdf-copy { width:210mm; box-shadow:none; margin:0; }
+.pdf-copy .field input,.pdf-copy .field textarea { display:none; }
+.pdf-copy .field .print-value { display:inline; }

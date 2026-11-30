@@ -46,7 +46,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
         $plan=match($capability){
             'read'=>BookingOfficerReadGrantPlan::rules($this->snapshotEnabled),
             'submit'=>BookingSubmissionGrantPlan::rules(true),
-            'forward','decision','section3_draft','notify'=>BookingApprovalGrantPlan::rules($capability),
+            'forward','sign','section3_draft','notify'=>BookingApprovalGrantPlan::rules($capability),
             'officer_edit'=>BookingOfficerEditGrantPlan::rules(true),
             'officer_delete'=>BookingCapabilityGrantGuard::merge(BookingOfficerReadGrantPlan::rules(true), BookingSubmissionGrantPlan::rules(true), BookingSoftDelete::READ_GRANTS, BookingSoftDelete::WRITE_GRANTS),
             default=>throw new \RuntimeException('BOOKING_CAPABILITY_REJECTED'),
@@ -118,6 +118,8 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
             $metadata['reason'] = 'officer_requested_revision_before_approval';
         } elseif ($event === 'booking.requester_notified' && $before->status === $after->status) {
             $metadata['channel'] = 'in_app';
+        } elseif ($event === 'booking.requester_signed' && $before->status === 'pending_approval') {
+            $metadata['signed_revision'] = $before->version;
         } elseif ($event !== 'booking.status_changed') {
             throw new \InvalidArgumentException('BOOKING_AUDIT_ACTION_INVALID');
         }

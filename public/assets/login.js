@@ -1,27 +1,42 @@
 (() => {
   'use strict';
 
-  const messages = {
-    microsoft: 'ระบบเข้าสู่ระบบด้วย Microsoft 365 ยังไม่เปิดให้บริการ',
-    'driver-registration': 'ระบบสมัครสมาชิกพนักงานขับรถยังไม่เปิดให้บริการ',
-  };
+  const form = document.querySelector('[data-login-form]');
+  const submit = form?.querySelector('button[type="submit"]');
+  const status = document.querySelector('[data-login-request-status]');
+  if (!form || !submit || !status) return;
 
-  document.addEventListener('click', (event) => {
-    const button = event.target instanceof Element
-      ? event.target.closest('[data-login-notice]')
-      : null;
-    const message = button ? messages[button.dataset.loginNotice] : null;
+  const defaultLabel = submit.textContent;
+  let timer;
 
-    if (!message || !window.Swal) return;
+  function reset() {
+    window.clearTimeout(timer);
+    form.removeAttribute('aria-busy');
+    submit.disabled = false;
+    submit.textContent = defaultLabel;
+    status.hidden = true;
+    status.textContent = '';
+  }
 
-    window.Swal.fire({
-      icon: 'info',
-      titleText: message,
-      confirmButtonText: 'รับทราบ',
-      buttonsStyling: false,
-      customClass: {
-        confirmButton: 'rounded-xl bg-up px-5 py-3 font-bold text-white focus:outline-none focus:ring-2 focus:ring-gold focus:ring-offset-2',
-      },
-    });
+  form.addEventListener('submit', (event) => {
+    if (event.defaultPrevented) return;
+    if (form.getAttribute('aria-busy') === 'true') {
+      event.preventDefault();
+      return;
+    }
+
+    form.setAttribute('aria-busy', 'true');
+    submit.disabled = true;
+    submit.textContent = 'กำลังเข้าสู่ระบบ…';
+    status.hidden = true;
+    timer = window.setTimeout(() => {
+      window.stop();
+      reset();
+      status.hidden = false;
+      status.textContent = 'ระบบตอบสนองช้ากว่าปกติ กรุณาลองเข้าสู่ระบบอีกครั้ง';
+    }, 20000);
   });
+
+  window.addEventListener('pagehide', () => window.clearTimeout(timer));
+  window.addEventListener('pageshow', reset);
 })();

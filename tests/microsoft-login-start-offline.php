@@ -34,7 +34,8 @@ $previousEnabled=getenv('MICROSOFT_LOGIN_ENABLED');
 try {
     putenv('MICROSOFT_LOGIN_ENABLED=false');
     ob_start(); (new App\Controllers\LoginController())->show(); $loginHtml=(string)ob_get_clean();
-    $assert(preg_match('/<\/form>\s*<button type="button" disabled aria-describedby="microsoft-button-status"[^>]*>\s*เข้าสู่ระบบด้วย Microsoft 365\s*<\/button>/u',$loginHtml)===1
+    $afterForm = explode('</form>', $loginHtml, 2)[1] ?? '';
+    $assert(preg_match('/<button type="button" disabled aria-describedby="microsoft-button-status"[^>]*>\s*เข้าสู่ระบบด้วย Microsoft 365\s*<\/button>/u',$afterForm)===1
         && str_contains($loginHtml,'>ยังไม่เปิดใช้งาน</p>') && !str_contains($loginHtml,'/auth/microsoft/'), 'rendered Microsoft placeholder is visible below the form, disabled and has no OIDC action');
 } finally { putenv($previousEnabled===false?'MICROSOFT_LOGIN_ENABLED':'MICROSOFT_LOGIN_ENABLED='.$previousEnabled); }
 echo 'PASS: '.$checks.' Microsoft login start offline checks'.PHP_EOL;

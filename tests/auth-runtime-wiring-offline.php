@@ -19,7 +19,7 @@ $policy = new App\Services\AuthorizationPolicy();
 foreach (['requester','vehicle_officer','approver','admin'] as $role) {
     wiringCheck($policy->allows([$role], 'workspace.view'), $role . ' can access authenticated workspace');
 }
-wiringCheck($policy->allows(['admin'], 'booking.decision') && !$policy->allows(['admin'], 'assignment.create'), 'Admin has explicit decision permission and no assignment permission');
+wiringCheck(!$policy->allows(['admin'], 'booking.decision') && !$policy->allows(['admin'], 'assignment.create'), 'Admin cannot make an internal decision and no assignment permission');
 wiringCheck(!$policy->allows([], 'workspace.view') && !$policy->allows(['unrecognized'], 'workspace.view'), 'No role and unknown role are denied by default');
 $authorization = new App\Middleware\AuthorizationMiddleware($policy);
 $ownerGuardWorks = false;
@@ -35,11 +35,12 @@ wiringCheck(is_string($factory) && str_contains($factory, "connect('auth_test')"
 wiringCheck(is_string($repository) && str_contains($repository, 'prepare(') && !str_contains($repository, 'mysqli'), 'PDO auth repository uses prepared statements only');
 wiringCheck(is_string($repository) && str_contains($repository, 'FROM users WHERE username = :username LIMIT 1') && !preg_match('/WHERE[^;]*\bemail\b/i', $repository), 'PDO login lookup uses username only without email fallback');
 $loginView = file_get_contents(dirname(__DIR__) . '/app/Views/auth/login.php');
-wiringCheck(is_string($loginView) && str_contains($loginView, '>ชื่อผู้ใช้ หรือ เบอร์โทรศัพท์</label>')
+wiringCheck(is_string($loginView) && str_contains($loginView, '>ชื่อผู้ใช้หรือเบอร์โทรศัพท์</label>')
     && str_contains($loginView, 'placeholder="กรอกชื่อผู้ใช้หรือเบอร์โทรศัพท์"'), 'Shared login uses the neutral username or phone label and placeholder');
 wiringCheck(str_contains($loginView, 'ใช้บัญชีภายในระบบชั่วคราว ระหว่างรอเชื่อม Microsoft 365')
-    && str_contains($loginView, 'ขณะนี้ระบบยังไม่ได้เชื่อม Microsoft 365')
-    && str_contains($loginView, 'กรุณาเข้าสู่ระบบด้วยบัญชีภายในระบบ'), 'Login explains temporary local account access');
+    && str_contains($loginView, 'ขณะนี้ระบบยังไม่เปิดให้เข้าสู่ระบบด้วยบัญชีภายใน')
+    && str_contains($loginView, 'id="microsoft-button-status"')
+    && str_contains($loginView, 'ยังไม่เปิดใช้งาน'), 'Login explains gated local access and unavailable Microsoft sign-in');
 wiringCheck(substr_count($loginView, '<form ') === 1 && !str_contains($loginView, 'action="/driver/login"')
     && !str_contains($loginView, 'พนักงานขับรถ') && !str_contains($loginView, 'บัญชีทดสอบและผู้ดูแลระบบ'), 'The view renders one shared form with neutral copy');
 wiringCheck(is_string($loginView) && !str_contains($loginView, '/driver/register') && !isset($routes['GET /driver/register'], $routes['POST /driver/register']), 'Public driver self-registration is unavailable in UI and routes');
@@ -53,6 +54,8 @@ try {
     $closedLogin = (string)ob_get_clean();
     wiringCheck(str_contains($closedLogin,'id="local-login-status"') && substr_count($closedLogin,'<form ')===1
         && !preg_match('/<fieldset[^>]*\bdisabled\b/i',$closedLogin), 'Closed auth gate keeps one form and shows its status');
+    wiringCheck(str_contains($closedLogin,'<form data-login-form') && str_contains($closedLogin,'data-login-request-status role="status"')
+        && str_contains($closedLogin,'src="/assets/login.js"'), 'Shared login form has an accessible status region and loads its submission handler');
     foreach (['username','password'] as $field) {
         $pattern = '/<input\b[^>]*\bid="'.$field.'"[^>]*>/i';
         wiringCheck(preg_match($pattern,$closedLogin,$input)===1 && !preg_match('/\b(disabled|readonly)\b/i',$input[0]),
@@ -61,7 +64,7 @@ try {
     ob_start();
     $loginController->login();
     $rejectedLogin = (string)ob_get_clean();
-    wiringCheck(http_response_code()===503 && str_contains($rejectedLogin,'id="local-login-status"')
+    wiringCheck(http_response_code()===503 && str_contains($rejectedLogin,'data-login-error role="alert"') && str_contains($rejectedLogin,'ขณะนี้ระบบยังไม่เปิดให้เข้าสู่ระบบด้วยบัญชีภายใน')
         && substr_count($rejectedLogin,'<form ')===1 && !isset($_SESSION['auth']), 'Closed auth gate rejects login and keeps the form visible');
 } finally {
     putenv($previousAuthGate===false?'TEST_AUTH_EXECUTION_APPROVED':'TEST_AUTH_EXECUTION_APPROVED='.$previousAuthGate);

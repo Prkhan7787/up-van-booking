@@ -49,6 +49,17 @@ final class A4RequestSnapshot
         return is_string($text) && preg_match('/\A[^\p{Cc}\p{Zl}\p{Zp}]{0,255}\z/u',$text) === 1;
     }
 
+    /** Bind the approved form, including vehicle and request identity, to one revision.
+     * MySQL may reorder JSON object keys. Use the declared A4 field order for hashing. */
+    public static function documentDigest(array $row): string
+    {
+        $json = $row['a4_request_data'];
+        return hash('sha256', json_encode([
+            (int)$row['id'], (int)$row['requester_id'], (int)($row['requested_vehicle_id'] ?? 0),
+            self::restore($json), self::registrationText($json),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+    }
+
     public static function registrationText(?string $json): ?string
     {
         if ($json === null) return null;

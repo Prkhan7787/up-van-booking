@@ -6,7 +6,7 @@ $formatDriverDate = static function (?string $value): string {
 };
 ?>
 <section aria-labelledby="driver-schedule-title">
-    <div class="mb-5"><p class="text-sm font-bold tracking-wide text-up">MY ASSIGNMENTS</p><h1 id="driver-schedule-title" class="mt-2 text-2xl font-black">ตารางงานขับรถของฉัน</h1></div>
+    <div class="mb-5"><p class="text-sm font-bold tracking-wide text-up">MY ASSIGNMENTS</p><h1 id="driver-schedule-title" class="mt-2 text-2xl font-black">ตารางงานขับรถ<?= in_array('admin',$workspaceRoles ?? [],true) ? 'ทั้งหมด' : 'ของฉัน' ?></h1></div>
     <?php if (!$linked): ?><p role="status" class="rounded-xl border border-up-200 bg-up-50 p-4 text-sm leading-6">บัญชีนี้ยังไม่ถูกผูกกับข้อมูลพนักงานขับรถ จึงยังไม่มีงานให้แสดง</p><?php endif; ?>
     <?php if ($detail !== null): ?>
         <article class="mb-5 rounded-2xl border border-up-200 bg-white p-5 sm:p-7" aria-labelledby="assignment-detail-title">

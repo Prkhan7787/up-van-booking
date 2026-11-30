@@ -95,9 +95,9 @@ final class DriverTestScheduleRepository implements DriverScheduleRepository
     public array $rows = [41=>['assignment_id'=>41,'user_id'=>7,'vehicle_label'=>'รถทดสอบ','passengers'=>[['display_name'=>'ผู้โดยสารที่เกี่ยวข้อง']]]];
     public array $requestedUsers = [];
     public function isLinked(int $userId): bool { return $userId === 7; }
-    public function listOwnAssignments(int $userId): array { $this->requestedUsers[]=$userId; return array_values(array_filter($this->rows,static fn(array $row):bool=>$row['user_id']===$userId)); }
-    public function findOwnAssignment(int $userId, int $assignmentId): ?array { $this->requestedUsers[]=$userId; $row=$this->rows[$assignmentId]??null; return is_array($row)&&$row['user_id']===$userId?$row:null; }
-    public function listPassengersForOwnAssignment(int $userId, int $assignmentId): array { $this->requestedUsers[]=$userId; return $this->findOwnAssignment($userId,$assignmentId)['passengers']??[]; }
+    public function listAssignments(?int $userId): array { $this->requestedUsers[]=$userId; return array_values(array_filter($this->rows,static fn(array $row):bool=>$userId===null || $row['user_id']===$userId)); }
+    public function findAssignment(?int $userId, int $assignmentId): ?array { $this->requestedUsers[]=$userId; $row=$this->rows[$assignmentId]??null; return is_array($row)&&($userId===null || $row['user_id']===$userId)?$row:null; }
+    public function listAssignmentPassengers(?int $userId, int $assignmentId): array { $this->requestedUsers[]=$userId; return $this->findAssignment($userId,$assignmentId)['passengers']??[]; }
 }
 
 final class DriverTestLinkRepository implements DriverAccountLinkRepository
@@ -127,7 +127,7 @@ catch (DriverRegistrationInputException $error) { $invalid=isset($error->errors[
 driverCheck($invalid,'password confirmation mismatch is rejected server-side');
 
 driverCheck((new App\Services\AuthorizationPolicy())->allows(['driver'],'driver.schedule.view'),'Driver has explicit own-schedule permission');
-foreach (['requester','vehicle_officer','approver','admin','unrecognized'] as $role) driverCheck(!(new AuthorizationPolicy())->allows([$role],'driver.schedule.view'),$role.' is denied Driver schedule permission by default');
+foreach (['requester','vehicle_officer','approver','unrecognized'] as $role) driverCheck(!(new AuthorizationPolicy())->allows([$role],'driver.schedule.view'),$role.' is denied Driver schedule permission by default');
 driverCheck((new AuthorizationPolicy())->allows(['admin'],'drivers.manage') && (new AuthorizationPolicy())->allows(['vehicle_officer'],'drivers.manage'),'Admin and Vehicle Officer may access staff linking controls');
 
 $scheduleRepo = new DriverTestScheduleRepository();
@@ -135,6 +135,9 @@ $schedule = new DriverScheduleService($scheduleRepo);
 $driver = new AuthenticatedPrincipal(7,1,['driver']);
 driverCheck($schedule->listing($driver)['linked']===true && count($schedule->listing($driver)['assignments'])===1,'linked Driver sees only own schedule');
 driverCheck($schedule->detail($driver,41)['passengers'][0]['display_name']==='ผู้โดยสารที่เกี่ยวข้อง','assigned-job detail can show only passengers tied to that own assignment');
+$adminSchedule = new AuthenticatedPrincipal(88,1,['admin']);
+driverCheck(count($schedule->listing($adminSchedule)['assignments'])===1 && end($scheduleRepo->requestedUsers)===null,'Admin can read the complete schedule');
+driverCheck($schedule->detail($adminSchedule,41)['assignment_id']===41,'Admin can read an assignment owned by a Driver');
 $notFound=false;
 try { $schedule->detail(new AuthenticatedPrincipal(9,1,['driver']),41); }
 catch (DriverAssignmentNotFoundException) { $notFound=true; }
@@ -212,6 +215,17 @@ $authRepo->lookups=[];
 $blocked=false;
 try {$sharedAuth->login('081-234-5678','driver-login-fixture','127.0.0.1');} catch (AuthenticationException) {$blocked=true;}
 driverCheck($blocked && $authRepo->lookups===['081-234-5678'] && $authSessions->claims()===null,'Wrong password on an exact username never falls back to the phone account');
+$authRepo->state=new AuthState(41,true,1,['admin']);
+$blocked=false;
+try {$sharedAuth->login('+66 81-234-5678','driver-login-fixture','127.0.0.1');} catch (AuthenticationException) {$blocked=true;}
+driverCheck($blocked && $authSessions->claims()===null,'Formatted phone aliases cannot authenticate a non-Driver account');
+$loggedIn=$sharedAuth->login('0812345678','driver-login-fixture','127.0.0.1');
+driverCheck($loggedIn->roles===['admin'],'An exact numeric username keeps the normal internal-account login flow');
+$authSessions->invalidateAuthentication();
+$authRepo->state=new AuthState(41,true,1,['admin','driver']);
+$blocked=false;
+try {$sharedAuth->login('0812345678','driver-login-fixture','127.0.0.1');} catch (AuthenticationException) {$blocked=true;}
+driverCheck($blocked && $authSessions->claims()===null,'Shared login rejects a Driver account with an additional role');
 if (session_status()===PHP_SESSION_ACTIVE) session_destroy();
 
 echo 'PASS: Driver Authentication offline regression suite completed (' . $checks . ' checks).' . PHP_EOL;

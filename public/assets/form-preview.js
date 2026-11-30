@@ -320,10 +320,12 @@ for (const workflowForm of document.querySelectorAll('[data-workflow-action]')) 
       activeWorkflowAction = true;
       let saved = false;
       try {
-        if (isForward) {
+        if (isForward && !button.hasAttribute("formaction")) {
           attempted = true;
           const firstEmpty = markEmptyFields();
           if (firstEmpty) {
+            const notice = workflowForm.querySelector('[data-forward-error]');
+            if (notice) notice.textContent = 'กรุณากรอกข้อมูลในช่องที่มีขอบสีแดงก่อนส่งต่อ';
             firstEmpty.focus();
             return;
           }

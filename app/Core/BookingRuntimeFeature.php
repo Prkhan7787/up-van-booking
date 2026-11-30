@@ -67,8 +67,9 @@ final class BookingRuntimeFeature
     {
         $enabled = match ($capability) {
             'read'=>self::officerReadEnabled(),
-            'forward','section3_draft','notify'=>self::officerReadEnabled() && self::officerEditEnabled(),
-            'decision'=>self::approvalEnabled(),
+            'forward'=>self::officerReadEnabled() && self::officerEditEnabled(),
+            'sign'=>self::officerReadEnabled() && Env::get('TEST_DB_EXECUTION_APPROVED') === 'true'
+                && Env::get('TEST_BOOKING_SIGNATURE_APPROVED') === 'true',
             default=>false,
         };
         if (!$enabled) return null;

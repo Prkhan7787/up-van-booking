@@ -32,7 +32,8 @@ final class AuthService
         $result = $this->rateLimiter->attempt($phone ?? $normalized, $sourceAddress, function () use ($identifier, $normalized, $phone, $password, $requiredRole, &$state): bool {
             $account = UsernamePolicy::isValid($identifier) ? $this->repository->findLoginAccount($normalized) : null;
             // An existing username takes priority when it also looks like a formatted phone number.
-            if ($account === null && $phone !== null && $phone !== $normalized) {
+            $phoneAlias = $account === null && $phone !== null && $phone !== $normalized;
+            if ($phoneAlias) {
                 $account = $this->repository->findLoginAccount($phone);
             }
             $verified = $account?->verify($password, $this->hasher, $this->dummyHash)
@@ -42,7 +43,8 @@ final class AuthService
 
             $candidate = $this->repository->loadAuthState($account->id);
             if ($candidate === null || !$candidate->active || $candidate->userId !== $account->id) return false;
-            if ($requiredRole !== null && $candidate->roles !== [$requiredRole]) return false;
+            if (($phoneAlias || $requiredRole === 'driver' || in_array('driver', $candidate->roles, true))
+                && $candidate->roles !== ['driver']) return false;
 
             if ($account->requiresRehash($this->hasher) && PasswordPolicy::isValidForSetting($password)) {
                 $this->repository->replacePasswordHash($account->id, $this->hasher->hash($password));

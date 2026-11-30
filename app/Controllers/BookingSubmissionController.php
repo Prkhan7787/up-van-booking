@@ -36,7 +36,16 @@ final class BookingSubmissionController
         $createdAt=$_SESSION['booking_submission_keys'][$key]??null;
         if(!is_int($createdAt)||$createdAt<time()-7200||$createdAt>time()){$this->json(419,['error'=>'SUBMISSION_KEY_EXPIRED','message'=>'แบบฟอร์มหมดอายุ กรุณาโหลดหน้าใหม่']);return;}
         try{
-            $input=BookingSubmissionInput::fromA4($_POST, ($this->clock)());
+            $request = $_POST;
+            foreach (['requester_signature','officer_signature','officer_printed_name','officer_day','officer_month','officer_year',
+                'driver_name','driver_signature','acknowledging_driver_name','actual_return_day','actual_return_month',
+                'actual_return_year','actual_return_time','document_number_prefix','request_number_suffix'] as $protected) {
+                unset($request[$protected]);
+            }
+            if (!is_string($request['requester_name'] ?? null) || trim($request['requester_name']) === '') {
+                throw new \InvalidArgumentException('REQUESTER_NAME_REQUIRED');
+            }
+            $input=BookingSubmissionInput::fromA4($request, ($this->clock)());
             $result=$this->service->submit($actor,$input);
             $receipts[$key]=['digest'=>$digest,'request_number'=>$result['request_number']];
             if(count($receipts)>20)$receipts=array_slice($receipts,-20,null,true);

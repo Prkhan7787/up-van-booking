@@ -29,10 +29,10 @@ $output = static function (string $name, string $label, string $width = '') use 
     ?><span class="document-output <?= e($width) ?>" data-output="<?= e($name) ?>" aria-label="<?= e($label) ?>"><?= e((string) ($formData[$name] ?? '')) ?></span><?php
 };
 $previewField = static function (string $name, string $label, string $width = '', string $inputmode = 'text') use ($field,$output,$documentMode,$workflowMode,$canEditRequestFields): void {
-    if (!$documentMode) $field($name,$label,$width,$inputmode,!$workflowMode || $canEditRequestFields); else $output($name,$label,$width);
+    if (!$documentMode) $field($name,$label,$width,$inputmode,false); else $output($name,$label,$width);
 };
 $vehicleField = static function (string $name, string $label, string $width = '', string $inputmode = 'text') use ($field,$output,$canEditVehicle,$documentMode,$workflowMode): void {
-    if (!$documentMode && (!$workflowMode || $canEditVehicle)) $field($name,$label,$width,$inputmode,true); else $output($name,$label,$width);
+    if (!$documentMode && ($canEditVehicle)) $field($name,$label,$width,$inputmode,true); else $output($name,$label,$width);
 };
 $approvalField = static function (string $name, string $label, string $width = '', bool $required = false, string $extraAttribute = '') use ($field,$output,$canEditSection3,$documentMode,$approvalFormAttribute): void {
     if (!$documentMode) $field($name,$label,$width,'text',$canEditSection3,$required,trim($extraAttribute.' '.$approvalFormAttribute)); else $output($name,$label,$width);
@@ -40,6 +40,17 @@ $approvalField = static function (string $name, string $label, string $width = '
 $dateFields = static function (string $prefix, string $label) use ($field): void {
     ?>วันที่<?php $field($prefix . '_day', $label . ' วันที่', 'day', 'numeric'); ?>เดือน<?php $field($prefix . '_month', $label . ' เดือน', 'month'); ?>พ.ศ.<?php $field($prefix . '_year', $label . ' พ.ศ.', 'year', 'numeric'); ?><?php
 };
+?>
+<?php
+$documentSnapshot = isset($sharedRow['a4_request_data']) ? json_decode($sharedRow['a4_request_data'], true, 32, JSON_THROW_ON_ERROR) : [];
+$circulation = $documentSnapshot['circulation'] ?? [];
+$revision = $circulation['revision'] ?? null;
+$signature = $documentSnapshot['signatures'][$revision] ?? null;
+$currentCirculation = isset($sharedRow) && $sharedRow['workflow_status'] === 'pending_approval'
+    && is_int($revision) && $revision <= (int)$sharedRow['version']
+    && hash_equals($circulation['digest'] ?? '', \App\Modules\Booking\A4RequestSnapshot::documentDigest($sharedRow));
+$verifiedSignature = $currentCirculation && ($signature['actor'] ?? null) === (int)$sharedRow['requester_id']
+    && ($signature['revision'] ?? null) === $revision && hash_equals($circulation['digest'], $signature['digest'] ?? '') ? $signature : null;
 ?>
 <!doctype html>
 <html lang="th">
@@ -50,16 +61,18 @@ $dateFields = static function (string $prefix, string $label) use ($field): void
     <link rel="icon" href="/assets/form-preview-icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/form-preview.css?v=publish-decision-1">
     <link rel="stylesheet" href="/assets/sweetalert2.min.css">
+    <script src="/assets/html2pdf.bundle.min.js" defer></script>
+    <script src="/assets/document-workflow.js" defer></script>
     <script src="/assets/form-preview.js?v=publish-decision-1" defer></script>
     <script src="/assets/sweetalert2.min.js" defer></script>
 </head>
 <body data-form-state="<?= $exampleReadOnly ? 'sample-readonly' : 'editable' ?>">
 <?php if ($workflowMode): ?>
-<nav class="preview-tools" aria-label="เครื่องมือเอกสาร"><a href="<?= e($documentBack ?? '/dashboard') ?>">กลับหน้าระบบ</a><button type="button" id="print-document">พิมพ์ A4</button></nav>
+<nav class="preview-tools" aria-label="เครื่องมือเอกสาร"><a href="<?= e($documentBack ?? '/dashboard') ?>">กลับหน้าระบบ</a><button type="button" id="download-document">ดาวน์โหลด PDF</button><button type="button" id="print-document">พิมพ์ A4</button></nav>
 <?php if ($officerEditMode): ?><p class="prototype-notice" role="status">แก้ไขข้อมูลคำร้องได้ตามสิทธิ์</p><?php else: ?>
-<p class="prototype-notice">เอกสารจากข้อมูลคำขอ · ช่องลายมือชื่อเป็นชื่อพิมพ์ ไม่ใช่ลายเซ็นอิเล็กทรอนิกส์</p>
+<p class="prototype-notice">เอกสารจากข้อมูลคำขอ</p>
 <?php endif; ?>
-<?php if ($adminDraftMode): ?><p class="prototype-notice">ส่วนที่ 3 สำหรับผู้ดูแลระบบเป็นฉบับร่าง ผลจริงบันทึกโดยผู้อำนวยการหรือผู้รับมอบอำนาจ</p><?php endif; ?>
+<?php if ($adminDraftMode): ?><p class="prototype-notice">ส่วนที่ 3 สำหรับผู้ดูแลระบบเป็นฉบับร่าง ผลจริงบันทึกโดยผู้บริหารหรือผู้รับมอบอำนาจ</p><?php endif; ?>
 <?php if (isset($officerRequestMeta['schedule_reserved']) && !$officerRequestMeta['schedule_reserved']): ?><p class="prototype-notice" role="status">ยังไม่ยืนยันการจอง · ยังไม่กันช่วงเวลารถ</p><?php endif; ?>
 <?php if (!empty($officerRequestMeta)): ?>
 <?php
@@ -85,10 +98,11 @@ $vehicleLabel = trim(implode(' ', [
 <nav class="preview-tools" aria-label="เครื่องมือต้นแบบ">
     <a href="/">หน้าเริ่มต้น</a>
     <details><summary>ตัวอย่างสำหรับตรวจแบบฟอร์ม</summary>
+    <?php if (!empty($draftVersion)): ?><a href="/form-preview?resume=1<?= !empty($draftVehicle) ? '&amp;vehicle_id='.(int)$draftVehicle : '' ?>">เปิดแบบร่างที่บันทึกไว้</a><?php endif; ?>
     <a href="/form-preview" <?= $example === 'blank' ? 'aria-current="page"' : '' ?>>เอกสารว่าง</a>
     <a href="/form-preview?example=completed" <?= $example === 'completed' ? 'aria-current="page"' : '' ?>>ตัวอย่างคำขอ</a>
     </details>
-    <button type="button" id="print-document">พิมพ์ A4</button>
+    <button type="button" id="download-document">ดาวน์โหลด PDF</button><button type="button" id="print-document">พิมพ์ A4</button>
     <?php if (!empty($formPermissions['previewNotice'])): ?><span class="preview-mode-note" role="status"><?= e((string)$formPermissions['previewNotice']) ?></span><?php endif; ?>
 </nav>
 <?php if (($transferError ?? null)!==null): ?>
@@ -97,7 +111,7 @@ $vehicleLabel = trim(implode(' ', [
 <?php endif; ?>
 <p id="print-warning" class="print-warning" role="alert" hidden>ข้อความบางช่องยาวเกินพื้นที่ ระบบย่อได้ต่ำสุด 12.5px หากยังไม่พอดี โปรดปรับข้อความให้กระชับก่อนพิมพ์ ระบบจะไม่ตัดข้อมูลที่กรอกทิ้ง</p>
 <?php if ($canOfficerEdit): ?>
-<form id="booking-forward" data-required-fields="<?= e(implode(' ', \App\Modules\Booking\BookingSubmissionInput::FORWARD_REQUIRED_FIELDS)) ?>" novalidate action="/officer/booking-requests/forward" method="post" data-workflow-action data-success="ส่งคำร้องให้ผู้อำนวยการแล้ว" data-next="/officer/booking-requests">
+<form id="booking-forward" data-required-fields="<?= e(implode(' ', \App\Modules\Booking\BookingSubmissionInput::FORWARD_REQUIRED_FIELDS)) ?>" novalidate action="/officer/booking-requests/forward" method="post" data-workflow-action data-success="ส่งต่อภายในระบบแล้ว" data-next="/officer/booking-requests">
 <input type="hidden" name="_token" value="<?= e($csrfToken ?? '') ?>">
 <input type="hidden" name="booking_id" value="<?= e((string)($bookingId ?? '')) ?>">
 <input type="hidden" name="booking_version" value="<?= e((string)($bookingVersion ?? '')) ?>">
@@ -121,7 +135,7 @@ $vehicleLabel = trim(implode(' ', [
         <section class="requester-section" aria-labelledby="section-one">
             <h2 id="section-one">ส่วนที่ 1</h2>
             <div class="line application-date"><?php $dateFields('application', 'วันที่ยื่นคำขอ'); ?></div>
-            <p class="recipient">เรียน&nbsp; ผู้อำนวยการสถาบันนวัตกรรมการเรียนรู้</p>
+            <p class="recipient">เรียน&nbsp; ผู้บริหารสถาบันนวัตกรรมการเรียนรู้</p>
             <div class="line indent">ด้วย<?php $field('requester_name', 'ชื่อผู้ขอใช้รถ'); ?></div>
             <div class="line">ตำแหน่ง<?php $field('requester_position', 'ตำแหน่ง'); ?>สังกัด<?php $field('requester_affiliation', 'สังกัด'); ?></div>
             <div class="line"><?php $field('requester_affiliation_continued', 'สังกัด ต่อบรรทัด'); ?>มีความประสงค์ขออนุญาต</div>
@@ -139,7 +153,7 @@ $vehicleLabel = trim(implode(' ', [
             </fieldset>
             <div class="line"><?php $field('expense_source_details', 'รายละเอียดค่าใช้จ่ายเพิ่มเติม'); ?></div>
             <div class="requester-signature">
-                <div class="line indent">ลงชื่อ<?php $field('requester_signature', 'ช่องลงชื่อผู้ขอ (ชื่อพิมพ์ต้นแบบ ไม่ใช่ลายเซ็นอิเล็กทรอนิกส์)'); ?>ผู้ขออนุญาตใช้รถ</div>
+                <div class="line indent">ลงชื่อ<span class="field"><?= e($verifiedSignature['name'] ?? '') ?></span>ผู้ขออนุญาตใช้รถ</div>
                 <div class="line name-line">(<?php $field('requester_printed_name', 'ชื่อผู้ขอในวงเล็บ'); ?>)</div>
             </div>
             <div class="line requester-phone">เบอร์โทร<?php $field('requester_phone', 'เบอร์โทรศัพท์ผู้ขอ', '', 'tel'); ?></div>
@@ -147,7 +161,7 @@ $vehicleLabel = trim(implode(' ', [
         <div class="officer-approval-column">
             <section class="officer-section" aria-labelledby="section-two">
                 <h2 id="section-two">ส่วนที่ 2</h2>
-                <p class="line">เรียน ผู้อำนวยการสถาบันนวัตกรรมการเรียนรู้</p>
+                <p class="line">เรียน ผู้บริหารสถาบันนวัตกรรมการเรียนรู้</p>
                 <p class="officer-copy">งานยานพาหนะได้ตรวจสอบและดำเนินการจัดรถตู้</p>
                 <div class="line indent">หมายเลขทะเบียน<?php $vehicleField('vehicle_registration', 'ทะเบียนรถที่จัดสรร'); ?></div>
                 <div class="line indent">พนักงานขับรถ<?php $vehicleField('driver_name', 'พนักงานขับรถที่จัดสรร'); ?></div>
@@ -201,6 +215,7 @@ $vehicleLabel = trim(implode(' ', [
         <div class="line">ชื่อผู้ประสาน<?php $field('coordinator_name', 'ชื่อผู้ประสานงาน'); ?>เบอร์โทรศัพท์<?php $field('coordinator_phone', 'เบอร์โทรศัพท์ผู้ประสานงาน', 'phone', 'tel'); ?></div>
         <p class="attachment-note">ให้แนบสำเนาบันทึกการขออนุมัติไปปฏิบัติงาน หรือสำเนาหนังสือเชิญ/อบรม/สัมมนา หรือสำเนาขออนุมัติโครงการ หรือเอกสารอื่นๆ ที่เกี่ยวข้อง</p>
     </section>
+    <?php if (isset($sharedRow)): require __DIR__.'/booking/signature-status.php'; endif; ?>
     <footer class="document-reminders">
         <h2>ข้อควรจำ</h2>
         <ol>
@@ -210,53 +225,20 @@ $vehicleLabel = trim(implode(' ', [
         </ol>
     </footer>
 </article>
-<?php if ($directorDecisionMode): ?>
-<form id="booking-director-decision" class="booking-submit-tools" method="post" action="/director/approval-requests/decision"
-      data-workflow-action data-success="บันทึกผลและส่งกลับเจ้าหน้าที่แล้ว" data-next="/director/approval-requests">
-    <input type="hidden" name="_token" value="<?= e($csrfToken ?? '') ?>">
-    <input type="hidden" name="booking_id" value="<?= (int)($bookingId ?? 0) ?>">
-    <input type="hidden" name="booking_version" value="<?= (int)($bookingVersion ?? 0) ?>">
-    <input type="hidden" name="publish_result" value="1">
-    <div class="director-decision-buttons">
-        <button type="button" class="booking-submit-button" data-workflow-button data-publish-decision <?= !empty($decisionEnabled) ? '' : 'disabled' ?>>ส่งผลให้เจ้าหน้าที่รถ</button>
-    </div>
-    <?php if (empty($decisionEnabled)): ?><p class="booking-submit-note" role="status">ระบบยังไม่เปิดให้บันทึกผลพิจารณา</p><?php endif; ?>
-</form>
-<?php endif; ?>
-<?php if (is_array($decisionDiagnostic ?? null)): ?>
-<aside class="decision-diagnostic" aria-label="Local read-only decision diagnostic">
-    <strong>Local decision diagnostic (read-only)</strong>
-    <dl>
-        <dt>Authenticated User ID</dt><dd><?= (int)$decisionDiagnostic['user_id'] ?></dd>
-        <dt>Roles</dt><dd><?= e(implode(', ', $decisionDiagnostic['roles'])) ?></dd>
-        <dt>booking.decision</dt><dd><?= !empty($decisionDiagnostic['booking_decision']) ? 'true' : 'false' ?></dd>
-        <dt>Decision Authority</dt><dd><?= !empty($decisionDiagnostic['authority']) ? 'true' : 'false' ?></dd>
-        <dt>Booking Status</dt><dd><?= e($decisionDiagnostic['booking_status']) ?></dd>
-        <dt>Is Booking Owner</dt><dd><?= !empty($decisionDiagnostic['is_booking_owner']) ? 'true' : 'false' ?></dd>
-        <dt>canDecide</dt><dd><?= !empty($decisionDiagnostic['can_decide']) ? 'true' : 'false' ?></dd>
-        <dt>Reason</dt><dd><?= e(implode(', ', $decisionDiagnostic['reasons'])) ?: 'all decision guards passed' ?></dd>
-    </dl>
-</aside>
-<?php endif; ?>
-<?php if (!empty($showNotify)): ?>
-<form id="booking-notify-requester" class="booking-submit-tools" method="post" action="/officer/booking-requests/notify-requester"
-      data-workflow-action data-success="แจ้งผลให้ผู้ขอใช้รถแล้ว" data-next="/officer/booking-requests">
-    <input type="hidden" name="_token" value="<?= e($csrfToken ?? '') ?>">
-    <input type="hidden" name="booking_id" value="<?= (int)($bookingId ?? 0) ?>">
-    <input type="hidden" name="booking_version" value="<?= (int)($bookingVersion ?? 0) ?>">
-    <div class="director-decision-buttons director-draft-buttons">
-        <button type="button" class="booking-submit-button" data-workflow-button <?= !empty($notifyEnabled) ? '' : 'disabled' ?>>ส่งผลให้ผู้ขอใช้รถ</button>
-    </div>
-    <?php if (empty($notifyEnabled)): ?><p class="booking-submit-note" role="status">ระบบยังไม่เปิดให้แจ้งผล</p><?php endif; ?>
-</form>
-<?php endif; ?>
 </main>
 <?php if ($canOfficerEdit): ?>
 <section class="booking-submit-tools" aria-label="ส่งต่อคำร้อง">
-    <button type="button" class="booking-submit-button" data-workflow-button <?= empty($forwardEnabled) ? 'disabled' : '' ?>>ส่งคำร้องให้ผู้อำนวยการอนุมัติ</button>
+    <button type="button" class="booking-submit-button" data-workflow-button formaction="/officer/booking-requests/update" data-draft-success="บันทึกการตรวจแล้ว">บันทึกการตรวจ</button>
+    <p role="status" data-forward-error></p>
+    <button type="button" class="booking-submit-button" data-workflow-button <?= empty($forwardEnabled) ? 'disabled' : '' ?>>ส่งต่อเพื่อลงนาม</button>
 </section>
 <?php elseif (!$workflowMode): ?>
 <section class="booking-submit-tools" aria-label="ส่งคำร้อง">
+    <?php if ($canSubmit): ?>
+    <input type="hidden" name="draft_version" value="<?= (int)($draftVersion ?? 0) ?>">
+    <button type="button" data-save-draft>บันทึกแบบร่างในเซสชันนี้</button>
+    <span role="status" data-draft-feedback></span>
+    <?php endif; ?>
     <div class="booking-validation-summary" data-booking-validation-summary role="alert" aria-live="polite" tabindex="-1" hidden></div>
     <button type="<?= $canSubmit ? 'submit' : 'button' ?>" id="submit-booking-request" class="booking-submit-button" <?= !$canSubmit || empty($submissionGateOpen) || $exampleReadOnly ? 'disabled' : '' ?>>ส่งคำร้องให้เจ้าหน้าที่รถ</button>
     <?php if ($exampleReadOnly): ?><p class="booking-submit-note" role="status">แบบฟอร์มตัวอย่างไม่สามารถส่งคำร้องได้</p>
@@ -268,11 +250,28 @@ $vehicleLabel = trim(implode(' ', [
 <?php if ($canOfficerEdit || $canSubmit): ?>
 </form>
 <?php endif; ?>
+<?php if (isset($sharedRow)): ?>
+<section class="booking-submit-tools" data-document-version="<?= (int)$sharedRow['version'] ?>">
+    <?php $dmsConfig = require dirname(__DIR__, 2) . '/config/integrations.php'; ?>
+    <button type="button" disabled data-integration-enabled="<?= !empty($dmsConfig['up_dms']['enabled']) ? 'true' : 'false' ?>">เชื่อมต่อ UP-DMS</button>
+    <span>ยังไม่เปิดใช้งาน — รอการเชื่อมต่อ UP-DMS</span>
+    <p role="status" data-document-update></p>
+    <?php if (!empty($ownerDocument) && $currentCirculation && !$signature): ?>
+    <form action="/my/booking-requests/sign" method="post" data-sign-document>
+        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+        <input type="hidden" name="booking_id" value="<?= (int)$sharedRow['id'] ?>">
+        <input type="hidden" name="booking_version" value="<?= (int)$sharedRow['version'] ?>">
+        <label>พิมพ์ชื่อและนามสกุลตามเอกสารเพื่อลงนาม <input name="signer_name" required maxlength="150"></label>
+        <button type="submit" <?= empty($ownerCanSign) ? 'disabled' : '' ?>>ยืนยันลงนามในเอกสารฉบับนี้</button>
+    </form>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
 <?php
 $actions = [];
 if (!empty($showForward) && !$canOfficerEdit && !$directorDecisionMode && empty($showNotify)) {
     $actions[] = ['id'=>'booking-forward', 'url'=>'/officer/booking-requests/forward', 'enabled'=>!empty($forwardEnabled),
-        'label'=>'ส่งคำร้องให้ผู้อำนวยการอนุมัติ', 'success'=>'ส่งคำร้องให้ผู้อำนวยการแล้ว', 'next'=>'/officer/booking-requests'];
+        'label'=>'ส่งต่อเพื่อลงนาม', 'success'=>'ส่งต่อภายในระบบแล้ว', 'next'=>'/officer/booking-requests'];
 }
 ?>
 <?php foreach ($actions as $action): ?>

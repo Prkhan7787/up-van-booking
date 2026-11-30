@@ -25,8 +25,8 @@ final class FormPreviewController
         $canEditPreview=$policy->allows($actor->roles,'form.preview.fields.edit');
         $formPermissions=[
             'requestFields'=>$canEditPreview,
-            'vehicleFields'=>$canEditPreview,
-            'section3'=>$policy->allows($actor->roles,'form.section3.edit') && $policy->allows($actor->roles,'booking.decision'),
+            'vehicleFields'=>false,
+            'section3'=>false,
             'canSubmit'=>$policy->allows($actor->roles,'booking.submit_own'),
             'previewNotice'=>'โหมดตัวอย่าง · การกรอกข้อมูลไม่บันทึกคำขอหรือการอนุมัติ',
         ];
@@ -92,7 +92,28 @@ final class FormPreviewController
             $_SESSION['booking_submission_keys'][$submissionKey]=time();
             $_SESSION['booking_submission_keys']=array_slice($_SESSION['booking_submission_keys'],-20,null,true);
         }
-        View::render('form-preview', ['formData'=>$formData,'example'=>$hasTransfer?'':$example,'exampleReadOnly'=>$exampleReadOnly,'transferContext'=>$transferContext,'travelSnapshot'=>$travelSnapshot,'transferError'=>$transferError,'formPermissions'=>$formPermissions,'submissionGateOpen'=>\App\Core\BookingRuntimeFeature::submissionEnabled(),'csrfToken'=>$csrfToken,'submissionKey'=>$submissionKey]);
+        $draft = $_SESSION['request_form_draft'][$actor->userId] ?? null;
+        $draftVersion = (int)($draft['version'] ?? 0);
+        if (!$exampleReadOnly && isset($_GET['resume']) && $draft && !$transferError) {
+            $formData = array_replace($formData, $draft['fields']);
+        }
+        View::render('form-preview', ['draftVersion'=>$draftVersion,'draftVehicle'=>$draft['vehicle_id'] ?? '', 'formData'=>$formData,'example'=>$hasTransfer?'':$example,'exampleReadOnly'=>$exampleReadOnly,'transferContext'=>$transferContext,'travelSnapshot'=>$travelSnapshot,'transferError'=>$transferError,'formPermissions'=>$formPermissions,'submissionGateOpen'=>\App\Core\BookingRuntimeFeature::submissionEnabled(),'csrfToken'=>$csrfToken,'submissionKey'=>$submissionKey]);
+    }
+
+    public function saveDraft(AuthenticatedPrincipal $actor): void
+    {
+        if (!(new AuthorizationPolicy())->allows($actor->roles, 'booking.submit_own')) throw new AuthorizationException();
+        if (!\App\Core\Csrf::valid($_POST['_token'] ?? null)) { http_response_code(419); return; }
+        $current = $_SESSION['request_form_draft'][$actor->userId]['version'] ?? 0;
+        if ((string)$current !== ($_POST['draft_version'] ?? null)) { http_response_code(409); return; }
+        try {
+            $fields = \App\Modules\Booking\A4RequestSnapshot::restore(\App\Modules\Booking\A4RequestSnapshot::encode($_POST));
+            $vehicle = $_POST['vehicle_id'] ?? '';
+            if (!is_string($vehicle) || !preg_match('/^\d{0,10}$/D', $vehicle)) throw new \InvalidArgumentException();
+        } catch (\InvalidArgumentException) { http_response_code(422); return; }
+        $_SESSION['request_form_draft'][$actor->userId] = ['fields'=>$fields, 'vehicle_id'=>$vehicle, 'version'=>$current+1];
+        header('Content-Type: application/json');
+        echo json_encode(['version'=>$current+1], JSON_THROW_ON_ERROR);
     }
 
     private static function text(mixed $value,int $limit,bool $required): string

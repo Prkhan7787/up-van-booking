@@ -13,11 +13,23 @@ use App\Services\AuthorizationPolicy;
 
 final class BookingApprovalController
 {
+    public function reports(AuthenticatedPrincipal $actor): void
+    {
+        if (!(new AuthorizationPolicy())->allows($actor->roles, 'reports.view')) throw new AuthorizationException();
+        if (!BookingRuntimeFeature::officerReadEnabled()) { http_response_code(503); echo 'ระบบยังไม่เปิดอ่านรายงาน'; return; }
+        $db = \App\Database\ConnectionFactory::connect('driver_auth_test');
+        $where = \App\Database\BookingSoftDelete::available($db) ? ' WHERE deleted_at IS NULL' : '';
+        $query = $db->prepare('SELECT workflow_status, COUNT(*) AS total FROM booking_requests'.$where.' GROUP BY workflow_status ORDER BY workflow_status');
+        $query->execute();
+        View::renderWithWorkspaceLayout('booking/report', ['pageTitle'=>'รายงานคำร้อง','activeNav'=>'reports',
+            'workspaceRoles'=>$actor->roles,'workspaceAuthenticated'=>true,'rows'=>$query->fetchAll(\PDO::FETCH_ASSOC)]);
+    }
+
     public function index(AuthenticatedPrincipal $actor): void
     {
         $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>10000]]) ?: 1;
         $service = BookingRuntimeFeature::approvalService('read');
-        $layout = ['pageTitle'=>'คำร้องรออนุมัติ','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'activeNav'=>'director-approval'];
+        $layout = ['pageTitle'=>'ติดตามการลงนาม','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'activeNav'=>'director-approval'];
         if ($service === null) {
             http_response_code(503);
             View::renderWithWorkspaceLayout('booking/unavailable', $layout + ['message'=>'ระบบยังไม่เปิดอ่านคำร้อง']);
@@ -37,20 +49,21 @@ final class BookingApprovalController
         }
         if ($id === null) throw new AuthorizationException();
         $row = $service->pendingDetail($actor, $id);
-        $canDecide = $service->canDecide($actor, $row);
-        $formData = RequesterA4Presenter::formData($row);
-        if ($canDecide) {
-            $formData += A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_draft');
-        }
-        // A draft can suggest text, but a decision always needs a fresh selection by the approver.
-        if ($canDecide) unset($formData['approval_outcome']);
         View::render('form-preview', [
-            'formData'=>$formData, 'documentMode'=>!$canDecide,
-            'directorDecisionMode'=>$canDecide, 'decisionEnabled'=>BookingRuntimeFeature::approvalEnabled(),
-            'formPermissions'=>['section3'=>$canDecide],
-            'documentBack'=>'/director/approval-requests', 'officerRequestMeta'=>OfficerBookingController::metadata($row),
-            'bookingId'=>$id, 'bookingVersion'=>(int)$row['version'], 'csrfToken'=>Csrf::token(),
+            'formData'=>RequesterA4Presenter::formData($row), 'documentMode'=>true, 'sharedRow'=>$row,
+            'documentBack'=>'/executive/documents',
         ]);
+    }
+
+    public function legacyIndex(): void
+    {
+        header('Location: /executive/documents', true, 303);
+    }
+
+    public function legacyDetail(): void
+    {
+        $id = self::positiveInt($_GET['id'] ?? null);
+        header('Location: /executive/documents' . ($id ? '/detail?id='.$id : ''), true, 303);
     }
 
     public function myRequests(AuthenticatedPrincipal $actor): void
@@ -77,29 +90,27 @@ final class BookingApprovalController
             return;
         }
         $row = $service->ownedDetail($actor,$id);
-        $publication = $row['notified_outcome'] ?? null;
         View::render('form-preview', [
             'formData'=>RequesterA4Presenter::formData($row, ownerView:true),
             'documentMode'=>true, 'documentBack'=>'/my/booking-requests',
-            'ownerAwaitingResult'=>$publication===null,
+            'sharedRow'=>$row, 'csrfToken'=>Csrf::token(),
+            'ownerCanSign'=>BookingRuntimeFeature::officerReadEnabled() && \App\Core\Env::get('TEST_DB_EXECUTION_APPROVED') === 'true'
+                && \App\Core\Env::get('TEST_BOOKING_SIGNATURE_APPROVED') === 'true',
+            'ownerDocument'=>true,
         ]);
     }
 
-    public function notifyRequester(AuthenticatedPrincipal $actor): void { $this->write($actor, 'notify'); }
+    public function sign(AuthenticatedPrincipal $actor): void { $this->write($actor, 'sign'); }
     public function forward(AuthenticatedPrincipal $actor): void { $this->write($actor, 'forward'); }
     public function recall(AuthenticatedPrincipal $actor): void { $this->write($actor, 'recall'); }
-    public function draft(AuthenticatedPrincipal $actor): void { $this->write($actor, 'section3_draft'); }
-    public function decide(AuthenticatedPrincipal $actor): void { $this->write($actor, 'decision'); }
 
     private function write(AuthenticatedPrincipal $actor, string $capability): void
     {
         header('Content-Type: application/json; charset=UTF-8');
         $permission = match ($capability) {
             'forward'=>'booking.officer_request.forward',
-            'notify'=>'booking.officer_request.notify',
+            'sign'=>'booking.signature.own',
             'recall'=>'booking.officer_request.recall',
-            'section3_draft'=>'booking.section3_draft.edit',
-            'decision'=>'booking.decision',
         };
         if (!(new AuthorizationPolicy())->allows($actor->roles, $permission)) {
             $this->json(403, 'FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์ทำรายการ');
@@ -121,16 +132,10 @@ final class BookingApprovalController
                 $this->json(503, 'BOOKING_GATE_CLOSED', 'ระบบยังไม่เปิดให้ทำรายการนี้');
                 return;
             }
-            if ($capability === 'decision' && ($_POST['publish_result'] ?? null) !== '1') {
-                $this->json(422,'BOOKING_RESULT_NOT_CONFIRMED','กรุณาโหลดหน้าใหม่แล้วกดส่งผลให้เจ้าหน้าที่รถ');
-                return;
-            }
             match ($capability) {
                 'forward'=>$service->forward($actor, $id, $version, $_POST),
                 'recall'=>$service->recall($actor, $id, $version),
-                'notify'=>$service->notifyRequester($actor,$id,$version),
-                'section3_draft'=>$service->saveAdminDraft($actor, $id, $version, $_POST),
-                'decision'=>$service->decide($actor, $id, $version, $_POST),
+                'sign'=>$service->sign($actor,$id,$version,is_string($_POST['signer_name'] ?? null) ? trim($_POST['signer_name']) : ''),
             };
             echo json_encode(['status'=>'saved'], JSON_THROW_ON_ERROR);
         } catch (AuthorizationException) {

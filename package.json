@@ -10,6 +10,7 @@
     "tailwindcss": "4.1.18"
   },
   "dependencies": {
+    "html2pdf.js": "0.14.0",
     "sweetalert2": "11.26.17"
   }
 }

@@ -6,6 +6,7 @@ use App\Core\View;
 use App\Core\AuthFeature;
 use App\Services\AuthServiceFactory;
 use App\Core\AuthRuntime;
+use App\Core\ErrorReporter;
 
 final class LoginController
 {
@@ -21,7 +22,7 @@ final class LoginController
     {
         if (!AuthFeature::testExecutionEnabled()) {
             http_response_code(503);
-            View::render('auth/login', $this->loginViewData());
+            View::render('auth/login', $this->loginViewData(['error'=>'ขณะนี้ระบบยังไม่เปิดให้เข้าสู่ระบบด้วยบัญชีภายใน กรุณาติดต่อผู้ดูแลระบบ']));
             return;
         }
         $username = $_POST['username'] ?? null;
@@ -36,9 +37,17 @@ final class LoginController
             $location = $principal->roles === ['driver'] ? '/driver/dashboard' : '/';
             header('Location: '.$location, true, 303);
         } catch (\App\Core\AuthenticationException) {
-            http_response_code(401);
-            View::render('auth/login', $this->loginViewData(['error'=>'ชื่อผู้ใช้ เบอร์โทรศัพท์ หรือรหัสผ่านไม่ถูกต้อง']));
+            $this->retry(401, 'ชื่อผู้ใช้ เบอร์โทรศัพท์ หรือรหัสผ่านไม่ถูกต้อง');
+        } catch (\RuntimeException $error) {
+            header('X-Request-ID: '.ErrorReporter::report($error));
+            $this->retry(503, 'ขณะนี้ระบบเข้าสู่ระบบไม่พร้อมใช้งาน กรุณาลองอีกครั้ง');
         }
+    }
+
+    public function retry(int $status, string $message): void
+    {
+        http_response_code($status);
+        View::render('auth/login', $this->loginViewData(['error'=>$message]));
     }
 
     public function logout(): void
