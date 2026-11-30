@@ -24,11 +24,15 @@ final class SessionManager
     }
 
     /** @return array{user_id:int,auth_version:int,authenticated_at:int,last_activity:int}|null */
-    public function claims(?int $now = null, int $idleTimeout = self::IDLE_TIMEOUT_SECONDS, int $absoluteTimeout = self::ABSOLUTE_TIMEOUT_SECONDS): ?array
+    public function claims(?int $now = null, int $idleTimeout = self::IDLE_TIMEOUT_SECONDS, int $absoluteTimeout = self::ABSOLUTE_TIMEOUT_SECONDS, bool $touch = true): ?array
     {
         $this->requireActiveSession();
         $claims = $_SESSION['auth'] ?? null;
-        if (!is_array($claims)) return null;
+        if ($claims === null) return null;
+        if (!is_array($claims)) {
+            $this->invalidateAuthentication();
+            return null;
+        }
         $required = ['user_id', 'auth_version', 'authenticated_at', 'last_activity'];
         foreach ($required as $key) {
             if (!isset($claims[$key]) || !is_int($claims[$key])) {
@@ -46,12 +50,12 @@ final class SessionManager
             $this->invalidateAuthentication();
             return null;
         }
-        $_SESSION['auth']['last_activity'] = $now;
+        if ($touch) $_SESSION['auth']['last_activity'] = $now;
         return [
             'user_id' => $claims['user_id'],
             'auth_version' => $claims['auth_version'],
             'authenticated_at' => $claims['authenticated_at'],
-            'last_activity' => $now,
+            'last_activity' => $touch ? $now : $claims['last_activity'],
         ];
     }
 

@@ -12,9 +12,13 @@ error_reporting(E_ALL);
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 ini_set('error_log', dirname(__DIR__) . '/storage/logs/php.log');
+$requestStage = 'session_initialization';
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
 session_name('up_van_session');
 session_save_path(dirname(__DIR__) . '/storage/sessions');
 session_set_cookie_params(App\Core\SessionCookiePolicy::params($_SERVER, App\Core\Env::get('SESSION_SECURE', 'false') === 'true'));
-session_start();
+if (!@session_start()) {
+    // A native session warning can include the on-disk session filename.
+    throw new RuntimeException('Session initialization failed.');
+}
