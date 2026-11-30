@@ -193,8 +193,22 @@ $atomicSource = file_get_contents(dirname(__DIR__) . '/app/Repositories/PdoLogin
 authCheck(is_string($atomicSource) && str_contains($atomicSource, 'beginTransaction()') && str_contains($atomicSource, 'FOR UPDATE') && str_contains($atomicSource, 'INSERT IGNORE') && str_contains($atomicSource, 'rollBack()'), 'PDO rate-limit adapter uses transactional row locking and rollback');
 authCheck(is_string($atomicSource) && str_contains($atomicSource, 'usort($buckets') && str_contains($atomicSource, 'if (!$authenticated)') && !str_contains($atomicSource, '->query('), 'Rate-limit adapter serializes deterministically and increments failed attempts only');
 
-$safeErrorRecord = ErrorReporter::safeRecord(str_repeat('a', 24));
-authCheck(!str_contains($safeErrorRecord, 'password') && !str_contains($safeErrorRecord, 'DSN') && str_contains($safeErrorRecord, 'correlation_id'), 'Error record contains only a correlation ID');
+$safeErrorRecord = ErrorReporter::safeRecord(str_repeat('a', 24), new RuntimeException('private exception details'), 'public_session_claims');
+authCheck(json_decode($safeErrorRecord, true, 512, JSON_THROW_ON_ERROR) === [
+    'event' => 'web.request_failed',
+    'correlation_id' => str_repeat('a', 24),
+    'stage' => 'public_session_claims',
+    'error_class' => RuntimeException::class,
+], 'Error record contains only safe request diagnostics');
+$driverError = new \App\Database\SafetyException('PDO MySQL driver is unavailable.');
+$driverRecord = json_decode(ErrorReporter::safeRecord(str_repeat('b', 24), $driverError, 'public_session_auth_runtime'), true, 512, JSON_THROW_ON_ERROR);
+authCheck($driverRecord['stage'] === 'public_session_auth_runtime.pdo_mysql_missing', 'Missing driver is mapped to a fixed stage suffix');
+
+$sessions->establish(91, 4, 1000);
+authCheck($sessions->claims(now: 1001, touch: false)['last_activity'] === 1000
+    && $_SESSION['auth']['last_activity'] === 1000, 'Public claims check does not extend the session');
+authCheck($sessions->claims(now: 1000 + SessionManager::IDLE_TIMEOUT_SECONDS, touch: false) === null
+    && !isset($_SESSION['auth']), 'Expired claims are discarded before auth runtime initialization');
 
 $sessions->establish(91, 4);
 $service->logout();

@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
+$requestStage = 'bootstrap';
 try {
     require dirname(__DIR__) . '/bootstrap/app.php';
+    $requestStage = 'routing';
     header('Content-Type: text/html; charset=UTF-8');
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: same-origin');
@@ -38,11 +40,15 @@ try {
     $runtime = null;
     $principal = null;
     if ($method === 'GET' && in_array($path, ['/', '/login'], true) && isset($_SESSION['auth'])) {
-        if (App\Core\AuthFeature::testExecutionEnabled()) {
+        $sessions = new App\Core\SessionManager();
+        $requestStage = 'public_session_claims';
+        if (!App\Core\AuthFeature::testExecutionEnabled()) {
+            $sessions->invalidateAuthentication();
+        } elseif ($sessions->claims(touch: false) !== null) {
+            $requestStage = 'public_session_auth_runtime';
             $runtime = App\Services\AuthServiceFactory::createTestRuntime();
+            $requestStage = 'public_session_auth_validation';
             $principal = $runtime->authentication->principal();
-        } else {
-            (new App\Core\SessionManager())->invalidateAuthentication();
         }
     }
     $required = $route[2] ?? null;
@@ -52,10 +58,13 @@ try {
             App\Core\View::render('auth/unavailable', ['pageTitle'=>'ยังไม่เปิดใช้ Authentication', 'message'=>'Test Authentication ถูกปิดอยู่ คำขอนี้ไม่ได้เชื่อมต่อฐานข้อมูล']);
             return;
         }
+        $requestStage = 'protected_auth_runtime';
         $runtime = App\Services\AuthServiceFactory::createTestRuntime();
+        $requestStage = 'protected_auth_validation';
         $principal = $runtime->authentication->requireAuthenticated();
         if ($required !== 'authenticated') $runtime->authorization->requirePermission($principal, $required);
     }
+    $requestStage = 'controller';
     $instance = $controller === App\Controllers\LoginController::class
         ? new $controller($runtime)
         : ($controller === App\Controllers\RequesterBookingController::class ? new $controller(null,true)
@@ -73,7 +82,7 @@ try {
     http_response_code(403);
     echo 'ไม่อนุญาตให้เข้าถึงรายการนี้';
 } catch (Throwable $error) {
-    $correlationId = App\Core\ErrorReporter::report($error);
+    $correlationId = App\Core\ErrorReporter::report($error, stage: $requestStage);
     if (!headers_sent()) header('X-Request-ID: ' . $correlationId);
     http_response_code(500);
     echo 'ระบบไม่พร้อมใช้งานชั่วคราว กรุณาติดต่อผู้ดูแล โดยแจ้งรหัสอ้างอิง ' . e($correlationId);
