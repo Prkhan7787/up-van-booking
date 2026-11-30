@@ -13,10 +13,11 @@ document.addEventListener('submit', (event) => {
   });
 });
 
-if (document.body?.dataset.authError === 'invalid' && window.Swal) {
+const loginError = document.querySelector('[data-login-error]');
+if (loginError && window.Swal) {
   Swal.fire({
     title: 'เข้าสู่ระบบไม่สำเร็จ',
-    text: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
+    text: loginError.textContent.trim(),
     icon: 'error',
     confirmButtonText: 'ลองอีกครั้ง',
     buttonsStyling: false,
@@ -88,7 +89,7 @@ document.addEventListener('click', async (event) => {
   try {
     const result = await window.Swal.fire({
       title: recall ? 'ยกเลิกการส่งต่อคำร้อง?' : 'ยืนยันการลบคำร้อง?',
-      text: recall ? 'คำร้องจะกลับมาให้เจ้าหน้าที่แก้ไข และสามารถส่งให้ผู้อำนวยการพิจารณาอีกครั้งได้' : 'คำร้องจะถูกนำออกจากรายการปกติ แต่ยังเก็บประวัติไว้',
+      text: recall ? 'คำร้องจะกลับมาให้เจ้าหน้าที่แก้ไข และสามารถส่งต่อฉบับใหม่เพื่อลงนามได้' : 'คำร้องจะถูกนำออกจากรายการปกติ แต่ยังเก็บประวัติไว้',
       icon: 'warning',
       showCancelButton: true,
       focusCancel: true,

@@ -38,7 +38,7 @@ final class RequesterBookingController
     {
         if (!(new AuthorizationPolicy())->allows($actor->roles,'travel_estimate.view')) throw new AuthorizationException();
         $selection=null;$selectedVehicle=null;$error=null;
-        try {
+        if ($_GET !== []) try {
             $selection=BookingCalendarWindow::fromTravelQuery($_GET);
             if (substr($selection->startLocal,0,10)<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Bangkok')))->format('Y-m-d')) throw new \InvalidArgumentException('BOOKING_DATE_IN_PAST');
             $raw=$_GET['vehicle_id'] ?? null;
@@ -48,7 +48,7 @@ final class RequesterBookingController
         } catch (\InvalidArgumentException) {http_response_code(422);$error='รถหรือช่วงวันเวลาไม่ถูกต้อง';}
         catch (\Throwable) {http_response_code(503);$error='ยังอ่านข้อมูลรถจากฐานทดสอบไม่ได้';}
         $policy=new AuthorizationPolicy();
-        View::renderWithWorkspaceLayout('booking/travel-estimate',self::layout($actor,'แผนที่และคำนวณค่าเดินทาง')+['selection'=>$selection,'selectedVehicle'=>$selectedVehicle,'travelError'=>$error,'originLabel'=>self::TRAVEL_ORIGIN,'canPrepareBooking'=>$policy->allows($actor->roles,'booking.draft.create'),'canOpenBookingForm'=>$selection!==null && $selectedVehicle!==null && $policy->allows($actor->roles,'travel_estimate.view')]);
+        View::renderWithWorkspaceLayout('booking/travel-estimate',self::layout($actor,'แผนที่และคำนวณค่าเดินทาง')+['selection'=>$selection,'selectedVehicle'=>$selectedVehicle,'travelError'=>$error,'originLabel'=>self::TRAVEL_ORIGIN,'canPrepareBooking'=>$policy->allows($actor->roles,'booking.submit_own'),'canOpenBookingForm'=>$selection!==null && $selectedVehicle!==null && $policy->allows($actor->roles,'travel_estimate.view')]);
     }
     public function fuelPrices(AuthenticatedPrincipal $actor): void
     {
@@ -106,7 +106,12 @@ final class RequesterBookingController
         $id=self::positive($_GET['id'] ?? null);
         try {$drafts=$this->reader();} catch (RequesterBookingUnavailableException) {$this->unavailable($actor);return;}
         $row=$drafts->detail($actor,$id);
-        View::render('form-preview',['formData'=>RequesterA4Presenter::formData($row),'example'=>'','documentMode'=>true,'documentBack'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.view_own') ? '/bookings' : '/bookings/admin']);
+        if ($this->runtimeReadsEnabled && $this->drafts === null && $row['workflow_status'] !== 'draft'
+            && $policy->allows($actor->roles, 'booking.officer_queue.view')) {
+            header('Location: /officer/booking-requests/detail?id=' . $id, true, 303);
+            return;
+        }
+        View::render('form-preview',['formData'=>RequesterA4Presenter::formData($row),'example'=>'','documentMode'=>true,'sharedRow'=>$row,'documentBack'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.view_own') ? '/bookings' : '/bookings/admin']);
     }
     private function unavailable(AuthenticatedPrincipal $actor): void
     {

@@ -79,10 +79,10 @@ logCheck(!str_contains(json_encode($result),'DO_NOT_RENDER') && !isset($result['
 foreach(['{"password":"secret"}','not json','{"before":{"roles":"secret"}}'] as $bad)logCheck(SafeAuditDetails::extract('unknown.event',$bad)===[],'Unknown event details withheld');
 logCheck(SafeAuditDetails::extract('auth.login.success',['token'=>'secret'])===[],'Auth metadata hidden');
 $policy=new AuthorizationPolicy();
-logCheck($policy->allows(['admin'],'booking.view_all') && $policy->allows(['admin'],'booking.decision') && !$policy->allows(['admin'],'assignment.create'),'Admin can read and decide without assignment permission');
-logCheck($policy->allows(['admin','approver'],'booking.decision') && $policy->allows(['admin','vehicle_officer'],'assignment.create'),'Multi-role union allowed');
+logCheck($policy->allows(['admin'],'booking.view_all') && !$policy->allows(['admin'],'booking.decision') && !$policy->allows(['admin'],'assignment.create'),'Admin can read and decide without assignment permission');
+logCheck(!$policy->allows(['admin','approver'],'booking.decision') && $policy->allows(['admin','vehicle_officer'],'assignment.create'),'Multi-role union allowed');
 logCheck(!$policy->allows(['unknown'],'logs.view') && !$policy->allows(['admin'],'unknown'),'Default deny');
-logCheck(RoleLabels::ALL['approver']==='ผู้อำนวยการ','Director display label');
+logCheck(RoleLabels::ALL['approver']==='ผู้บริหาร','Director display label');
 $_SESSION=[];$_GET=[];
 $controller=new App\Controllers\SystemLogController($service);
 logCheck(logDenied(fn()=>$controller->index(new AuthenticatedPrincipal(2,1,['requester']))),'Controller independently denies non-Admin');

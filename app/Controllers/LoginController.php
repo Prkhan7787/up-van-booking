@@ -4,10 +4,9 @@ namespace App\Controllers;
 
 use App\Core\View;
 use App\Core\AuthFeature;
-use App\Core\Csrf;
-use App\Core\SessionManager;
 use App\Services\AuthServiceFactory;
 use App\Core\AuthRuntime;
+use App\Core\ErrorReporter;
 
 final class LoginController
 {
@@ -16,26 +15,39 @@ final class LoginController
     public function show(?\App\Models\AuthenticatedPrincipal $principal = null): void
     {
         if ($principal !== null) { header('Location: /', true, 303); return; }
-        View::render('auth/login', ['testAuthEnabled'=>AuthFeature::testExecutionEnabled()]);
+        View::render('auth/login', $this->loginViewData());
     }
 
     public function login(): void
     {
-        if (!AuthFeature::testExecutionEnabled()) { $this->unavailable(); return; }
+        if (!AuthFeature::testExecutionEnabled()) {
+            http_response_code(503);
+            View::render('auth/login', $this->loginViewData(['error'=>'ขณะนี้ระบบยังไม่เปิดให้เข้าสู่ระบบด้วยบัญชีภายใน กรุณาติดต่อผู้ดูแลระบบ']));
+            return;
+        }
         $username = $_POST['username'] ?? null;
         $password = $_POST['password'] ?? null;
         if (!is_string($username) || !is_string($password)) {
             http_response_code(422);
-            View::render('auth/login', ['testAuthEnabled'=>true,'error'=>'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน']);
+            View::render('auth/login', $this->loginViewData(['error'=>'กรุณากรอกชื่อผู้ใช้หรือเบอร์โทรศัพท์ และรหัสผ่าน']));
             return;
         }
         try {
-            ($this->runtime ?? AuthServiceFactory::createTestRuntime())->auth->login($username, $password, $this->clientAddress());
-            header('Location: /', true, 303);
+            $principal = ($this->runtime ?? AuthServiceFactory::createTestRuntime())->auth->login($username, $password, $this->clientAddress());
+            $location = $principal->roles === ['driver'] ? '/driver/dashboard' : '/';
+            header('Location: '.$location, true, 303);
         } catch (\App\Core\AuthenticationException) {
-            http_response_code(401);
-            View::render('auth/login', ['testAuthEnabled'=>true,'error'=>'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง']);
+            $this->retry(401, 'ชื่อผู้ใช้ เบอร์โทรศัพท์ หรือรหัสผ่านไม่ถูกต้อง');
+        } catch (\RuntimeException $error) {
+            header('X-Request-ID: '.ErrorReporter::report($error));
+            $this->retry(503, 'ขณะนี้ระบบเข้าสู่ระบบไม่พร้อมใช้งาน กรุณาลองอีกครั้ง');
         }
+    }
+
+    public function retry(int $status, string $message): void
+    {
+        http_response_code($status);
+        View::render('auth/login', $this->loginViewData(['error'=>$message]));
     }
 
     public function logout(): void
@@ -58,5 +70,10 @@ final class LoginController
             'pageTitle'=>'ยังไม่เปิดใช้การเข้าสู่ระบบ',
             'message'=>'การยืนยันตัวตนบนฐานทดสอบยังปิดอยู่ จึงไม่มีการเชื่อมต่อหรือบันทึกข้อมูลบัญชี',
         ]);
+    }
+
+    private function loginViewData(array $extra=[]): array
+    {
+        return $extra + ['testAuthEnabled'=>AuthFeature::testExecutionEnabled()];
     }
 }

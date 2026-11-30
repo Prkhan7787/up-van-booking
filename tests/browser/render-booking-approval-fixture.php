@@ -8,7 +8,7 @@ $row = ['id'=>8,'requester_name'=>'ผู้ขอทดสอบ','requester_us
     'workflow_status'=>'pending_approval','submitted_at'=>'2026-11-18 01:00:00'];
 if ($mode === 'queue') {
     App\Core\View::renderWithWorkspaceLayout('director/approval-requests',[
-        'rows'=>[$row],'page'=>1,'pageTitle'=>'คำร้องรออนุมัติ',
+        'rows'=>[$row],'page'=>1,'pageTitle'=>'ติดตามการลงนาม',
         'workspaceRoles'=>['approver'],'workspaceAuthenticated'=>true,'activeNav'=>'director-approval',
     ]);
     return;
@@ -35,18 +35,21 @@ if (in_array($mode,['owner-wait','owner-notified','officer-result'],true)) {
     ]);
     return;
 }
-$edit = $mode === 'officer' || $mode === 'admin';
-$draft = $mode === 'admin';
-$director = in_array($mode,['director','director-gated','director-delegate','director-admin','director-admin-gated'],true);
-$directorDraft = in_array($mode,['director-admin','director-delegate','director-admin-gated'],true);
-if ($directorDraft) $row += ['approver_printed_name'=>'ร่างเดิม','approval_outcome'=>'rejected'];
+
+$edit = $mode === 'officer';
+$row += ['request_number'=>'TEST-8','requester_id'=>5,'version'=>6,'requested_vehicle_id'=>14];
+$row['a4_request_data'] = App\Modules\Booking\A4RequestSnapshot::encode(['requester_name'=>$row['requester_name'],'destination'=>$row['destination']]);
+$snapshot=json_decode($row['a4_request_data'],true);
+$snapshot['circulation']=['revision'=>6,'digest'=>App\Modules\Booking\A4RequestSnapshot::documentDigest($row),'forwarded_by'=>3,'forwarded_at'=>'2030-01-01T00:00:00Z'];
+if ($mode==='signed') {
+    $snapshot['signatures'][6]=['actor'=>5,'revision'=>6,'name'=>$row['requester_name'],'signed_at'=>'2030-01-02T00:00:00Z','digest'=>$snapshot['circulation']['digest']];
+    $row['version']++;
+}
+$row['a4_request_data']=json_encode($snapshot);
+if ($edit) $row['workflow_status']='submitted';
 App\Core\View::render('form-preview', [
-    'formData'=>$row+['vehicle_registration'=>'กท3651 พะเยา','purpose'=>'ประชุม'],
-    'documentMode'=>!$edit && !$director && !$directorDraft, 'officerEditMode'=>$edit,'adminDraftMode'=>$draft,
-    'directorDecisionMode'=>$director,'decisionEnabled'=>in_array($mode,['director','director-delegate','director-admin'],true),
-    'directorDraftMode'=>$directorDraft,'directorDraftEnabled'=>$mode!=='director-admin-gated',
-    'showForward'=>$edit,'forwardEnabled'=>$edit,
-    'formPermissions'=>['requestFields'=>$edit,'vehicleFields'=>$edit,'section3'=>$draft || $director || $directorDraft],
-    'bookingId'=>8,'bookingVersion'=>6,'csrfToken'=>'fixture-token','vehicleId'=>14,
-    'officerVehicles'=>[['id'=>14,'label'=>'รถตู้ทดสอบ','registration_number'=>'กท3651','registration_province'=>'พะเยา']],
+    'formData'=>App\Modules\Booking\RequesterA4Presenter::formData($row),
+    'sharedRow'=>$row,'documentMode'=>!$edit,'officerEditMode'=>$edit,'ownerDocument'=>$mode==='owner',
+    'ownerCanSign'=>true,'formPermissions'=>['requestFields'=>$edit,'vehicleFields'=>$edit],
+    'showForward'=>$edit,'forwardEnabled'=>$edit,'bookingId'=>8,'bookingVersion'=>$row['version'],'csrfToken'=>'fixture',
 ]);

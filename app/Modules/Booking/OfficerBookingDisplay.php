@@ -8,7 +8,7 @@ final class OfficerBookingDisplay
     {
         return match ($workflow) {
             'submitted', 'under_review' => ['รอตรวจสอบ', 'bg-blue-600'],
-            'pending_approval' => ['รออนุมัติ', 'bg-yellow-500'],
+            'pending_approval' => ['รอการลงนาม', 'bg-yellow-500'],
             'awaiting_assignment', 'assigned', 'completed' => ['อนุมัติแล้ว', 'bg-green-600'],
             'awaiting_rejection_notice', 'closed_rejected' => ['ไม่อนุมัติ', 'bg-red-600'],
             'cancelled' => ['ยกเลิก', 'bg-slate-500'],

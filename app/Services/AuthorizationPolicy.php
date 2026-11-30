@@ -12,11 +12,11 @@ final class AuthorizationPolicy
         'form.vehicle_fields.edit' => ['requester', 'vehicle_officer'],
         'form.section3.edit' => ['approver'],
         'workspace.view' => ['requester', 'vehicle_officer', 'approver', 'admin'],
-        'travel_estimate.view' => ['admin'],
+        'travel_estimate.view' => ['vehicle_officer', 'admin'],
         'booking.draft.create' => ['requester'],
         'booking.draft.update_own' => ['requester'],
         'booking.submit_own' => ['requester', 'vehicle_officer', 'admin', 'approver'],
-        'booking.view_own' => ['requester'],
+        'booking.view_own' => ['requester', 'admin'],
         'booking.officer_queue.view' => ['vehicle_officer', 'admin'],
         'booking.officer_request.edit' => ['vehicle_officer', 'admin'],
         'booking.officer_request.delete' => ['vehicle_officer', 'admin'],
@@ -31,10 +31,12 @@ final class AuthorizationPolicy
         'assignment.create' => ['vehicle_officer'],
         'vehicles.manage' => ['vehicle_officer'],
         'vehicles.admin' => ['admin'],
-        'drivers.manage' => ['vehicle_officer'],
+        'drivers.manage' => ['vehicle_officer', 'admin'],
+        'driver.dashboard.view' => ['driver', 'admin'],
+        'driver.schedule.view' => ['driver', 'admin'],
         'calendar.view' => ['requester', 'vehicle_officer', 'approver', 'admin'],
         'booking.pending.view' => ['approver'],
-        'booking.decision' => ['approver', 'admin'],
+        'booking.signature.own' => ['requester','vehicle_officer','approver','admin'],
         'users.manage' => ['admin'],
         'system.manage' => ['admin'],
         'reports.view' => ['admin'],
@@ -47,7 +49,7 @@ final class AuthorizationPolicy
         $allowedRoles = self::PERMISSIONS[$permission] ?? null;
         if ($allowedRoles === null) return false;
         foreach ($roles as $role) {
-            if (!in_array($role, ['requester', 'vehicle_officer', 'approver', 'admin'], true)) continue;
+            if (!in_array($role, ['requester', 'vehicle_officer', 'approver', 'admin', 'driver'], true)) continue;
             if (in_array($role, $allowedRoles, true)) return true;
         }
         return false;

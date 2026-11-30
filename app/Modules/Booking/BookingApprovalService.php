@@ -16,62 +16,6 @@ final class BookingApprovalService
     /** Authority is provisioned on the server by user ID and never taken from form data. */
     public function __construct(private readonly BookingApprovalRepository $repo, private readonly array $authorities = []) {}
 
-    public function canDecide(AuthenticatedPrincipal $actor, array $row): bool
-    {
-        return $row['workflow_status'] === 'pending_approval'
-            && (int)$row['requester_id'] !== $actor->userId && $this->authority($actor) !== null;
-    }
-
-    /** Read-only explanation of existing decision guards; never grants access. */
-    public function decisionDiagnostic(AuthenticatedPrincipal $actor, array $row): array
-    {
-        $permission = (new AuthorizationPolicy())->allows($actor->roles, 'booking.decision');
-        $authority = $this->authority($actor) !== null;
-        $pending = ($row['workflow_status'] ?? null) === 'pending_approval';
-        $owner = (int)($row['requester_id'] ?? 0) === $actor->userId;
-        $reasons = [];
-        if (!$permission) $reasons[] = 'permission_denied';
-        if ($permission && !$authority) $reasons[] = 'decision_authority_missing_or_invalid';
-        if (!$pending) $reasons[] = 'booking_status_not_pending_approval';
-        if ($owner) $reasons[] = 'actor_is_booking_owner';
-        return [
-            'user_id'=>$actor->userId,
-            'roles'=>array_values($actor->roles),
-            'booking_decision'=>$permission,
-            'authority'=>$authority,
-            'booking_status'=>(string)($row['workflow_status'] ?? ''),
-            'is_booking_owner'=>$owner,
-            'can_decide'=>$this->canDecide($actor,$row),
-            'reasons'=>$reasons,
-        ];
-    }
-
-    private function authority(AuthenticatedPrincipal $actor): ?array
-    {
-        if (!(new AuthorizationPolicy())->allows($actor->roles, 'booking.decision')) return null;
-        // A dual-role approver keeps their named authority when it is valid.
-        if (in_array('approver', $actor->roles, true)) {
-            $named = $this->namedAuthority($actor);
-            if ($named !== null) return $named;
-        }
-        // The standing delegation follows the admin role and is recorded with each decision.
-        return in_array('admin', $actor->roles, true)
-            ? ['kind'=>'delegate', 'reference'=>'UP Van Booking policy: role admin']
-            : null;
-    }
-
-    private function namedAuthority(AuthenticatedPrincipal $actor): ?array
-    {
-        $authority = $this->authorities[$actor->userId] ?? null;
-        if (!is_array($authority)) return null;
-        $kind = $authority['kind'] ?? null;
-        $reference = $authority['reference'] ?? null;
-        if ($kind === 'director') return ['kind'=>'director', 'reference'=>null];
-        if ($kind !== 'delegate' || !is_string($reference) || trim($reference) === ''
-            || preg_match('/\A[^\p{C}]{1,255}\z/u', $reference) !== 1) return null;
-        return ['kind'=>'delegate', 'reference'=>trim($reference)];
-    }
-
     public function pendingList(AuthenticatedPrincipal $actor, int $page): array
     {
         $this->assertCanView($actor);
@@ -89,8 +33,7 @@ final class BookingApprovalService
 
     private function assertCanView(AuthenticatedPrincipal $actor): void
     {
-        // Queue visibility follows its own role permission. Decision Authority is
-        // checked separately by canDecide()/decide() and must not block read-only access.
+        // Monitoring uses role permissions independently of external signing.
         if (!(new AuthorizationPolicy())->allows($actor->roles, 'booking.director_queue.view')) {
             throw new AuthorizationException();
         }
@@ -105,7 +48,45 @@ final class BookingApprovalService
             $state = $this->state($row);
             if ($state->status === 'submitted') $state = $this->transition($actor, $state, 'under_review');
             $this->repo->recordProposal($id, $actor->userId);
-            $this->transition($actor, $state, 'pending_approval');
+            $snapshot = json_decode($row['a4_request_data'], true, 32, JSON_THROW_ON_ERROR);
+            $revision = $state->version + 1;
+            $snapshot['circulation'] = [
+                'revision'=>$revision, 'digest'=>A4RequestSnapshot::documentDigest($row), 'forwarded_by'=>$actor->userId, 'forwarded_at'=>gmdate('c'),
+                'external_reference'=>null, 'executive_evidence'=>null,
+            ];
+            $this->transition($actor, $state, 'pending_approval', self::encodeSnapshot($snapshot));
+        });
+    }
+
+    private static function encodeSnapshot(array $snapshot): string
+    {
+        $json = json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if (strlen($json) > 170000) throw new \DomainException('BOOKING_PAYLOAD_TOO_LARGE');
+        return $json;
+    }
+
+    public function sign(AuthenticatedPrincipal $actor, int $id, int $version, string $name): void
+    {
+        $this->requirePermission($actor, 'booking.signature.own');
+        $this->repo->transaction(function () use ($actor, $id, $version, $name): void {
+            $row = $this->lockedRow($id, $version, ['pending_approval']);
+            if ((int)$row['requester_id'] !== $actor->userId) throw new AuthorizationException();
+            $snapshot = json_decode($row['a4_request_data'], true, 32, JSON_THROW_ON_ERROR);
+            $revision = $snapshot['circulation']['revision'] ?? null;
+            if (!is_int($revision) || $revision > $version || isset($snapshot['signatures'][$revision])
+                || !hash_equals($snapshot['circulation']['digest'], A4RequestSnapshot::documentDigest($row))) {
+                throw new \DomainException('BOOKING_VERSION_CONFLICT');
+            }
+            if ($name === '' || $name !== trim($snapshot['fields']['requester_name'] ?? '')) {
+                throw new \InvalidArgumentException('SIGNER_NAME_MISMATCH');
+            }
+            $snapshot['signatures'][$revision] = ['revision'=>$revision, 'name'=>$name,
+                'actor'=>$actor->userId, 'signed_at'=>gmdate('c'), 'digest'=>$snapshot['circulation']['digest']];
+            $before = $this->state($row);
+            if (!$this->repo->saveSection3($id,$version,$actor->userId,self::encodeSnapshot($snapshot))) {
+                throw new \DomainException('BOOKING_VERSION_CONFLICT');
+            }
+            $this->repo->audit('booking.requester_signed',$actor->userId,$before,$before->next($before->status));
         });
     }
 
@@ -162,28 +143,6 @@ final class BookingApprovalService
             $row = $this->lockedRow($id, $version, [...self::EDITABLE, 'pending_approval']);
             $this->storeSection3($row, $actor, 'section3_draft', $fields);
             $this->repo->auditSection3($id, $actor->userId, $version);
-        });
-    }
-
-    public function decide(AuthenticatedPrincipal $actor, int $id, int $version, array $post): void
-    {
-        $authority = $this->authority($actor);
-        if ($authority === null) throw new AuthorizationException();
-        $fields = self::section3($post);
-        $outcome = $fields['approval_outcome'];
-        $reason = trim($fields['rejection_reason']."\n".$fields['rejection_reason_continued']);
-        if (!in_array($outcome, ['approved', 'rejected'], true)) {
-            throw new \InvalidArgumentException('BOOKING_DECISION_INVALID');
-        }
-        $this->repo->transaction(function () use ($actor, $id, $version, $authority, $fields, $outcome, $reason): void {
-            $row = $this->lockScheduled($id, $version, ['pending_approval']);
-            if (!$this->canDecide($actor, $row)) throw new AuthorizationException();
-            if ($outcome === 'approved' && BookingRequestCompleteness::hasSchedule($row)) {
-                $this->assertNoConflict($row);
-            }
-            $this->repo->recordDecision($id, $actor->userId, $authority, $outcome, $outcome === 'rejected' && $reason !== '' ? $reason : null);
-            $snapshot = A4RequestSnapshot::withSection3($row['a4_request_data'] ?? null, 'section3_decision', $fields);
-            $this->transition($actor, $this->state($row), $outcome === 'approved' ? 'awaiting_assignment' : 'awaiting_rejection_notice', $snapshot);
         });
     }
 

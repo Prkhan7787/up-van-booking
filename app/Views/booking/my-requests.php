@@ -28,7 +28,7 @@ use App\Modules\Booking\OfficerBookingDisplay;
                     <td class="p-3"><span aria-hidden="true" class="inline-block size-2 rounded-full <?= e($color) ?>"></span> <?= e($label) ?></td>
                     <td class="max-w-52 break-words p-3"><?= e(trim((string)($row['destination'] ?? '')) ?: '—') ?></td>
                     <td class="p-3"><?= e(OfficerBookingDisplay::date($row['submitted_at'])) ?></td>
-                    <td class="p-3"><?= $notified ? 'แจ้งผู้ขอแล้ว' : 'ยังไม่แจ้งผู้ขอ' ?></td>
+                    <td class="p-3"><?= $notified ? 'แจ้งผู้ขอแล้ว' : ($row['workflow_status'] === 'pending_approval' ? 'ดูสถานะลงนามในคำร้อง' : '—') ?></td>
                     <td class="p-3"><a class="inline-flex min-h-11 items-center rounded-lg bg-up px-3 font-bold text-white" href="/my/booking-requests/detail?id=<?= (int)$row['id'] ?>">ดูรายละเอียด</a></td>
                 </tr>
             <?php endforeach; ?>

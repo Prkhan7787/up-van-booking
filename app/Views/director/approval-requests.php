@@ -3,11 +3,11 @@ declare(strict_types=1);
 use App\Modules\Booking\OfficerBookingDisplay;
 ?>
 <section class="rounded-2xl border border-up-200 bg-white p-3 sm:p-7">
-    <h1 class="text-2xl font-black">คำร้องรออนุมัติ</h1>
+    <h1 class="text-2xl font-black">ติดตามการลงนาม</h1>
     <?php if ($rows === []): ?>
-        <p class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">ยังไม่มีคำร้องรออนุมัติ</p>
+        <p class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">ยังไม่มีติดตามการลงนาม</p>
     <?php else: ?>
-        <div class="mt-6 overflow-x-auto rounded-xl border border-slate-200" role="region" aria-label="รายการคำร้องรออนุมัติ" tabindex="0">
+        <div class="mt-6 overflow-x-auto rounded-xl border border-slate-200" role="region" aria-label="รายการติดตามการลงนาม" tabindex="0">
             <table class="w-full min-w-[610px] border-collapse text-left text-sm">
                 <thead class="bg-up-50 text-slate-800"><tr>
                     <th scope="col" class="p-3">สถานะคำร้อง</th>
@@ -28,7 +28,7 @@ use App\Modules\Booking\OfficerBookingDisplay;
                         <td class="max-w-52 break-words p-3"><?= e(trim((string)$row['destination']) ?: '—') ?></td>
                         <td class="p-3"><?= e(OfficerBookingDisplay::date($row['submitted_at'])) ?></td>
                         <td class="p-3 text-right">
-                            <a class="inline-flex min-h-11 items-center rounded-lg bg-up px-3 font-bold text-white hover:bg-up-900" href="/director/approval-requests/detail?id=<?= (int)$row['id'] ?>">ดูรายละเอียด</a>
+                            <a class="inline-flex min-h-11 items-center rounded-lg bg-up px-3 font-bold text-white hover:bg-up-900" href="/executive/documents/detail?id=<?= (int)$row['id'] ?>">ดูรายละเอียด</a>
                         </td>
                     </tr>
                 <?php endforeach; ?>

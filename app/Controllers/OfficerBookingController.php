@@ -46,27 +46,13 @@ final class OfficerBookingController
         $row=$this->service->officerDetail($actor,$id);
         $editable = in_array($row['workflow_status'], BookingApprovalService::EDITABLE, true);
         $canEdit = $editable && $this->editService !== null;
-        $canAdminDraft = $this->editService !== null && (new AuthorizationPolicy())->allows($actor->roles, 'booking.section3_draft.edit')
-            && $editable;
-        $showNotify = in_array($row['workflow_status'], BookingApprovalService::RESULT_STATUSES, true)
-            && empty($row['notified_outcome'])
-            && (new AuthorizationPolicy())->allows($actor->roles,'booking.officer_request.notify');
-        $notifyEnabled = false;
-        if ($showNotify) {
-            try {
-                $notifyEnabled = BookingRuntimeFeature::approvalService('notify') !== null;
-            } catch (\RuntimeException $error) {
-                if ($error->getMessage() !== 'BOOKING_RUNTIME_GRANTS_REJECTED') throw $error;
-            }
-        }
         $formData = RequesterA4Presenter::formData($row);
-        if ($canAdminDraft) $formData += A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_draft');
         View::render('form-preview', [
-            'formData'=>$formData, 'documentMode'=>!$canEdit && !$canAdminDraft, 'officerEditMode'=>$canEdit,
-            'adminDraftMode'=>$canAdminDraft, 'showForward'=>$editable,
-            'showNotify'=>$showNotify, 'notifyEnabled'=>$notifyEnabled,
+            'formData'=>$formData, 'documentMode'=>!$canEdit, 'officerEditMode'=>$canEdit,
+            'showForward'=>$editable,
+            'sharedRow'=>$row,
             'forwardEnabled'=>$canEdit && BookingRuntimeFeature::officerReadEnabled(),
-            'formPermissions'=>['requestFields'=>$canEdit,'vehicleFields'=>$canEdit,'section3'=>$canAdminDraft],
+            'formPermissions'=>['requestFields'=>$canEdit,'vehicleFields'=>$canEdit,'section3'=>false],
             'documentBack'=>'/officer/booking-requests', 'officerRequestMeta'=>self::metadata($row),
             'csrfToken'=>Csrf::token(), 'bookingId'=>(int)$row['id'], 'bookingVersion'=>(int)$row['version'],
         ]);

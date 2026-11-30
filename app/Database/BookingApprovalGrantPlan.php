@@ -23,7 +23,7 @@ final class BookingApprovalGrantPlan
 
     public static function rules(string $capability): array
     {
-        if ($capability === 'section3_draft') {
+        if (in_array($capability,['sign','section3_draft'],true)) {
             return BookingCapabilityGrantGuard::merge(BookingOfficerReadGrantPlan::rules(true), self::DRAFT, BookingSoftDelete::READ_GRANTS);
         }
         $plan = match ($capability) {
