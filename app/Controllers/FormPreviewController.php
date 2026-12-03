@@ -74,7 +74,7 @@ final class FormPreviewController
                     foreach(['origin_lat'=>[-90,90],'destination_lat'=>[-90,90],'origin_lng'=>[-180,180],'destination_lng'=>[-180,180]] as $key=>[$min,$max]) { $v=$_GET[$key]; if(!is_string($v)||!is_numeric($v)||(float)$v<$min||(float)$v>$max) throw new \InvalidArgumentException('LOCATION_INVALID'); }
                     if(substr($window->startLocal,0,10)<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Bangkok')))->format('Y-m-d'))throw new \InvalidArgumentException('CALENDAR_DATE_IN_PAST');
                     $origin=self::transferLocation($_GET['origin'],$_GET['origin_source']??null,160); $destination=self::transferLocation($_GET['destination'],$_GET['destination_source']??null,500);
-                    $formData=['vehicle_registration'=>$vehicleRegistration,'pickup_location'=>$origin,'destination'=>$destination,'departure_date'=>self::thaiDate(substr($window->startLocal,0,10)),'departure_time'=>substr($window->startLocal,11,5),'return_date'=>self::thaiDate(substr($window->endLocal,0,10)),'return_time'=>substr($window->endLocal,11,5)];
+                    $formData=['vehicle_registration'=>$vehicleRegistration,'destination'=>$destination,'departure_date'=>self::thaiDate(substr($window->startLocal,0,10)),'departure_time'=>substr($window->startLocal,11,5),'return_date'=>self::thaiDate(substr($window->endLocal,0,10)),'return_time'=>substr($window->endLocal,11,5)];
                     $transferContext=['vehicle_id'=>(int)$vehicleId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince,'origin'=>$origin,'start'=>$window->startLocal,'end'=>$window->endLocal];
                 } else throw new \InvalidArgumentException('TRANSFER_SELECTION_REQUIRED');
             } catch (\InvalidArgumentException) {
@@ -97,7 +97,7 @@ final class FormPreviewController
         if (!$exampleReadOnly && isset($_GET['resume']) && $draft && !$transferError) {
             $formData = array_replace($formData, $draft['fields']);
         }
-        View::render('form-preview', ['draftVersion'=>$draftVersion,'draftVehicle'=>$draft['vehicle_id'] ?? '', 'formData'=>$formData,'example'=>$hasTransfer?'':$example,'exampleReadOnly'=>$exampleReadOnly,'transferContext'=>$transferContext,'travelSnapshot'=>$travelSnapshot,'transferError'=>$transferError,'formPermissions'=>$formPermissions,'submissionGateOpen'=>\App\Core\BookingRuntimeFeature::submissionEnabled(),'csrfToken'=>$csrfToken,'submissionKey'=>$submissionKey]);
+        View::render('form-preview', ['draftVersion'=>$draftVersion,'draftVehicle'=>$draft['vehicle_id'] ?? '', 'formData'=>$formData,'example'=>$hasTransfer?'':$example,'exampleReadOnly'=>$exampleReadOnly,'transferContext'=>$transferContext,'travelSnapshot'=>$travelSnapshot,'transferError'=>$transferError,'formPermissions'=>$formPermissions,'submissionGateOpen'=>\App\Core\BookingRuntimeFeature::submissionEnabled(),'canClearSessionDraft'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.draft.clear_own') && $draftVersion>0 && !$exampleReadOnly,'csrfToken'=>$csrfToken,'submissionKey'=>$submissionKey]);
     }
 
     public function saveDraft(AuthenticatedPrincipal $actor): void
@@ -114,6 +114,30 @@ final class FormPreviewController
         $_SESSION['request_form_draft'][$actor->userId] = ['fields'=>$fields, 'vehicle_id'=>$vehicle, 'version'=>$current+1];
         header('Content-Type: application/json');
         echo json_encode(['version'=>$current+1], JSON_THROW_ON_ERROR);
+    }
+
+    public function clearSessionDraft(AuthenticatedPrincipal $actor): void
+    {
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: private, no-store');
+        if (!(new AuthorizationPolicy())->allows($actor->roles, 'booking.draft.clear_own')) {
+            http_response_code(403);
+            echo json_encode(['status'=>'error','code'=>'FORBIDDEN'], JSON_THROW_ON_ERROR);
+            return;
+        }
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            http_response_code(503);
+            echo json_encode(['status'=>'error','code'=>'SESSION_UNAVAILABLE'], JSON_THROW_ON_ERROR);
+            return;
+        }
+        if (!\App\Core\Csrf::valid($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            echo json_encode(['status'=>'error','code'=>'CSRF_INVALID'], JSON_THROW_ON_ERROR);
+            return;
+        }
+        unset($_SESSION['request_form_draft'][$actor->userId]);
+        if (empty($_SESSION['request_form_draft'])) unset($_SESSION['request_form_draft']);
+        echo json_encode(['status'=>'cleared'], JSON_THROW_ON_ERROR);
     }
 
     private static function text(mixed $value,int $limit,bool $required): string

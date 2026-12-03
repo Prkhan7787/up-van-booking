@@ -19,7 +19,7 @@ final class BookingWorkflowService implements BookingWorkflow
         $before=$this->bookings->lock($id);
         if($before===null)throw new AuthorizationException();
         $this->policy->assertTransition($actor,$before,$expectedVersion,$nextStatus);
-        if($nextStatus==='pending_approval' && $this->bookings instanceof BookingSubmissionRepository){
+        if(in_array($nextStatus,['awaiting_assignment','closed_rejected'],true) && $this->bookings instanceof BookingSubmissionRepository){
             $row=$this->bookings->lockOfficerEditableRequest($id);
             if($row===null)throw new AuthorizationException();
             BookingRequestCompleteness::assertReadyForProposal($row);

@@ -75,12 +75,19 @@ try {
     }
     $requestStage = 'controller';
     if ($controller === App\Controllers\LoginController::class) $instance = new $controller($runtime);
-    elseif ($controller === App\Controllers\RequesterBookingController::class) $instance = new $controller(null,true);
+    elseif ($controller === App\Controllers\RequesterBookingController::class) $instance = new $controller(
+        null,
+        true,
+        null,
+        null,
+        $action === 'deleteOwnAllStatus' ? App\Core\BookingRuntimeFeature::allStatusDeleteService() : null
+    );
     elseif ($controller === App\Controllers\BookingSubmissionController::class) $instance = new $controller(App\Core\BookingRuntimeFeature::submissionService());
     elseif ($controller === App\Controllers\OfficerBookingController::class) $instance = new $controller(
         App\Core\BookingRuntimeFeature::officerService(),
         in_array($action,['detail','update'],true) ? App\Core\BookingRuntimeFeature::officerEditService() : null,
-        in_array($action,['index','delete'],true) ? App\Core\BookingRuntimeFeature::officerDeleteService() : null
+        in_array($action,['index','delete'],true) ? App\Core\BookingRuntimeFeature::officerDeleteService() : null,
+        in_array($action,['index','delete'],true) ? App\Core\BookingRuntimeFeature::allStatusDeleteService() : null
     );
     else $instance = new $controller();
     if ($controller === App\Controllers\BookingCalendarController::class || $controller === App\Controllers\RequesterBookingController::class || $controller === App\Controllers\BookingSubmissionController::class || $controller === App\Controllers\OfficerBookingController::class || $controller === App\Controllers\BookingApprovalController::class || $controller === App\Controllers\AdminVehicleController::class || $controller === App\Controllers\SystemLogController::class || $controller === App\Controllers\FormPreviewController::class || $controller === App\Controllers\DriverScheduleController::class || $controller === App\Controllers\DriverAccountLinkController::class || $action === 'dashboard' || $controller === App\Controllers\HomeController::class || ($controller === App\Controllers\LoginController::class && $action === 'show') || ($controller === App\Controllers\AdminUserManagementController::class && in_array($action,['index','submit'],true))) $instance->$action($principal);

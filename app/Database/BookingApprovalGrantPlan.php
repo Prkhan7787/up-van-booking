@@ -28,6 +28,7 @@ final class BookingApprovalGrantPlan
         }
         $plan = match ($capability) {
             'forward'=>BookingCapabilityGrantGuard::merge(self::PROPOSAL, BookingOfficerEditGrantPlan::rules(true)),
+            'officer_result'=>BookingCapabilityGrantGuard::merge(self::PROPOSAL, BookingOfficerEditGrantPlan::rules(true), self::DELIVERY_READ, self::DELIVERY_WRITE),
             'decision'=>BookingCapabilityGrantGuard::merge(self::DECISION, self::DRAFT),
             'notify'=>BookingCapabilityGrantGuard::merge(self::DELIVERY_READ,self::DELIVERY_WRITE),
             default=>throw new \InvalidArgumentException('BOOKING_CAPABILITY_REJECTED'),

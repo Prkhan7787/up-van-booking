@@ -20,6 +20,7 @@ use PDO;
 final class PdoBookingSubmissionRepository implements BookingSubmissionRepository, BookingApprovalRepository, OfficerBookingDeletionRepository
 {
     private bool $snapshotEnabled=false;
+    private bool $personalArchiveReadable=false;
     private readonly bool $deliveryReadable;
     private readonly string $activeRequest;
     private const FIELDS=[
@@ -34,6 +35,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     {
         if($db->getAttribute(PDO::ATTR_DRIVER_NAME)!=='mysql'||$db->getAttribute(PDO::ATTR_ERRMODE)!==PDO::ERRMODE_EXCEPTION||$db->getAttribute(PDO::ATTR_EMULATE_PREPARES)!==false)throw new \RuntimeException('BOOKING_PDO_REJECTED');
         $identity=$db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
+        try {$db->query('SELECT user_id, action, entity_type, entity_id FROM audit_logs LIMIT 0');$this->personalArchiveReadable=true;} catch (\Throwable) {}
         if(($identity['db_name']??'')!=='up_van_booking_test'||($identity['account_name']??'')!=='up_van_auth_test@127.0.0.1')throw new \RuntimeException('BOOKING_TARGET_REJECTED');
         $deletionSchema = BookingSoftDelete::available($db);
         $this->activeRequest = $deletionSchema ? ' AND deleted_at IS NULL' : '';
@@ -46,7 +48,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
         $plan=match($capability){
             'read'=>BookingOfficerReadGrantPlan::rules($this->snapshotEnabled),
             'submit'=>BookingSubmissionGrantPlan::rules(true),
-            'forward','sign','section3_draft','notify'=>BookingApprovalGrantPlan::rules($capability),
+            'forward','officer_result','sign','section3_draft','notify'=>BookingApprovalGrantPlan::rules($capability),
             'officer_edit'=>BookingOfficerEditGrantPlan::rules(true),
             'officer_delete'=>BookingCapabilityGrantGuard::merge(BookingOfficerReadGrantPlan::rules(true), BookingSubmissionGrantPlan::rules(true), BookingSoftDelete::READ_GRANTS, BookingSoftDelete::WRITE_GRANTS),
             default=>throw new \RuntimeException('BOOKING_CAPABILITY_REJECTED'),
@@ -74,7 +76,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     {
         // The exclusive vehicle row lock serializes every submission/assignment writer;
         // use a plain read here so no UPDATE grant is needed on request rows.
-        $this->requireTransaction();$sql="SELECT id FROM booking_requests WHERE requested_vehicle_id=:vehicle AND workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned') AND requested_start_at<:ends AND requested_end_at>:starts".$this->activeRequest;if($excludeBookingId!==null)$sql.=' AND id<>:exclude_id';$sql.=' LIMIT 1';$q=$this->db->prepare($sql);$params=['vehicle'=>$vehicleId,'ends'=>$endUtc,'starts'=>$startUtc];if($excludeBookingId!==null)$params['exclude_id']=$excludeBookingId;$q->execute($params);return $q->fetchColumn()!==false;
+        $this->requireTransaction();$sql="SELECT id FROM booking_requests WHERE requested_vehicle_id=:vehicle AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned') AND requested_start_at<:ends AND requested_end_at>:starts".$this->activeRequest;if($excludeBookingId!==null)$sql.=' AND id<>:exclude_id';$sql.=' LIMIT 1';$q=$this->db->prepare($sql);$params=['vehicle'=>$vehicleId,'ends'=>$endUtc,'starts'=>$startUtc];if($excludeBookingId!==null)$params['exclude_id']=$excludeBookingId;$q->execute($params);return $q->fetchColumn()!==false;
     }
     public function hasAssignmentConflict(int $vehicleId,string $startUtc,string $endUtc): bool
     {
@@ -114,12 +116,10 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     public function audit(string $event,int $actorId,\App\Modules\Booking\BookingState $before,\App\Modules\Booking\BookingState $after): void
     {
         $metadata = ['from'=>$before->status,'to'=>$after->status,'version'=>$after->version];
-        if ($event === 'booking.forward_recalled' && $before->status === 'pending_approval' && $after->status === 'under_review') {
-            $metadata['reason'] = 'officer_requested_revision_before_approval';
-        } elseif ($event === 'booking.requester_notified' && $before->status === $after->status) {
+        if ($event === 'booking.requester_notified' && $before->status === $after->status) {
             $metadata['channel'] = 'in_app';
-        } elseif ($event === 'booking.requester_signed' && $before->status === 'pending_approval') {
-            $metadata['signed_revision'] = $before->version;
+        } elseif ($event === 'booking.officer_result.notified' && $before->status === $after->status) {
+            $metadata['channel'] = 'officer_result';
         } elseif ($event !== 'booking.status_changed') {
             throw new \InvalidArgumentException('BOOKING_AUDIT_ACTION_INVALID');
         }
@@ -131,7 +131,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     }
     public function officerList(int $limit,int $offset): array
     {
-        $sql="SELECT b.id,b.version,b.request_number,b.requester_name,u.username AS requester_username,b.requested_start_at,b.requested_end_at,b.destination,b.requested_vehicle_id,b.requester_phone,b.purpose,b.travel_type,b.expense_source,b.passenger_count,b.workflow_status,b.submitted_at,v.label AS vehicle_label,v.registration_number,v.registration_province, ".$this->deliveryColumn()." FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id JOIN users u ON u.id=b.requester_id WHERE b.workflow_status NOT IN ('draft')".$this->activeRequest." ORDER BY b.submitted_at ASC,b.id ASC LIMIT :limit OFFSET :offset";
+        $sql="SELECT b.id,b.version,b.request_number,b.requester_name,u.username AS requester_username,b.requested_start_at,b.requested_end_at,b.destination,b.requested_vehicle_id,b.requester_phone,b.purpose,b.travel_type,b.expense_source,b.passenger_count,b.workflow_status,b.submitted_at,v.label AS vehicle_label,v.registration_number,v.registration_province, ".$this->deliveryColumn()." FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id JOIN users u ON u.id=b.requester_id WHERE 1=1".$this->activeRequest." ORDER BY b.submitted_at ASC,b.id ASC LIMIT :limit OFFSET :offset";
         $q=$this->db->prepare($sql);$q->bindValue(':limit',$limit,PDO::PARAM_INT);$q->bindValue(':offset',$offset,PDO::PARAM_INT);$q->execute();return $q->fetchAll(PDO::FETCH_ASSOC);
     }
     public function officerDetail(int $id): ?array
@@ -162,8 +162,11 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
 
     public function ownedList(int $owner, int $limit, int $offset): array
     {
-        $q=$this->db->prepare("SELECT b.id,b.destination,b.workflow_status,b.submitted_at,".$this->deliveryColumn()."
-            FROM booking_requests b WHERE b.requester_id=:owner AND b.workflow_status<>'draft'".$this->activeRequest."
+        $archiveFilter=$this->personalArchiveReadable ? " AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.user_id=b.requester_id
+                    AND a.action='booking.request.personal_archived' AND a.entity_type='booking_request'
+                    AND BINARY a.entity_id=BINARY CAST(b.id AS CHAR))" : '';
+        $q=$this->db->prepare("SELECT b.id,b.version,b.destination,b.workflow_status,b.submitted_at,".$this->deliveryColumn()."
+            FROM booking_requests b WHERE b.requester_id=:owner".$this->activeRequest.$archiveFilter."
             ORDER BY b.submitted_at DESC,b.id DESC LIMIT :limit OFFSET :offset");
         $q->bindValue('owner',$owner,PDO::PARAM_INT);
         $q->bindValue('limit',$limit,PDO::PARAM_INT);
@@ -175,7 +178,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     private function deliveryColumn(): string
     {
         return $this->deliveryReadable
-            ? "(SELECT MAX(n.outcome) FROM booking_notifications n WHERE n.booking_request_id=b.id AND n.channel='in_app') AS notified_outcome"
+            ? "COALESCE((SELECT n.outcome FROM booking_notifications n WHERE n.booking_request_id=b.id AND n.channel='officer_result' LIMIT 1), (SELECT n.outcome FROM booking_notifications n WHERE n.booking_request_id=b.id AND n.channel='in_app' LIMIT 1)) AS notified_outcome"
             : 'NULL AS notified_outcome';
     }
 
@@ -198,6 +201,25 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
             VALUES (:id,:outcome,'in_app',UTC_TIMESTAMP(6),:actor)");
         $q->execute(['id'=>$id,'outcome'=>$outcome,'actor'=>$actorId]);
         return true;
+    }
+
+    public function publishOfficerResult(int $id, int $actorId, string $outcome): bool
+    {
+        $this->requireTransaction();
+        $check=$this->db->prepare("SELECT 1 FROM booking_notifications WHERE booking_request_id=:id AND channel='officer_result' LIMIT 1");
+        $check->execute(['id'=>$id]);
+        if ($check->fetchColumn() !== false) return false;
+        $q=$this->db->prepare("INSERT INTO booking_notifications (booking_request_id,outcome,channel,notified_at,notified_by)
+            VALUES (:id,:outcome,'officer_result',UTC_TIMESTAMP(6),:actor)");
+        $q->execute(['id'=>$id,'outcome'=>$outcome,'actor'=>$actorId]);
+        return true;
+    }
+
+    public function auditOfficerResult(int $id, int $actorId, string $outcome, int $version): void
+    {
+        if (!in_array($outcome, ['approved','rejected'], true)) throw new \InvalidArgumentException('BOOKING_DECISION_INVALID');
+        (new AuditLogger($this->db))->record($actorId, 'booking.officer_result.notified', 'booking_request', (string)$id,
+            ['channel'=>'officer_result','outcome'=>$outcome,'version'=>$version,'external_delivery'=>'prepared_not_sent']);
     }
 
     public function officerEditSnapshot(int $id):?array
@@ -249,29 +271,6 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
             ['reason'=>BookingSoftDelete::OFFICER_QUEUE_REASON,'workflow_status'=>$status,
                 'from_version'=>$version,'to_version'=>$version+1]);
     }
-    public function approvalList(int $limit, int $offset): array
-    {
-        $q = $this->db->prepare("SELECT b.id, b.requester_name, u.username AS requester_username, b.destination,
-            b.workflow_status, b.submitted_at FROM booking_requests b JOIN users u ON u.id=b.requester_id
-            WHERE b.workflow_status='pending_approval'".$this->activeRequest.' ORDER BY b.submitted_at,b.id LIMIT :limit OFFSET :offset');
-        $q->bindValue('limit', $limit, PDO::PARAM_INT);
-        $q->bindValue('offset', $offset, PDO::PARAM_INT);
-        $q->execute();
-        return $q->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    public function recordProposal(int $id, int $actorId): void
-    {
-        $this->requireTransaction();
-        $q = $this->db->prepare("INSERT INTO booking_reviews
-            (booking_request_id, reviewed_by, reviewed_at, receipt_result, proposed_at, proposed_by, created_by, updated_by)
-            VALUES (:id, :reviewer, UTC_TIMESTAMP(6), 'ready_for_approval', UTC_TIMESTAMP(6), :proposer, :creator, :editor)
-            ON DUPLICATE KEY UPDATE receipt_result='ready_for_approval', proposed_at=UTC_TIMESTAMP(6),
-                proposed_by=:update_proposer, updated_by=:update_editor");
-        $q->execute(['id'=>$id, 'reviewer'=>$actorId, 'proposer'=>$actorId, 'creator'=>$actorId,
-            'editor'=>$actorId, 'update_proposer'=>$actorId, 'update_editor'=>$actorId]);
-    }
-
     public function recordDecision(int $id, int $actorId, array $authority, string $outcome, ?string $reason): void
     {
         $this->requireTransaction();
@@ -298,7 +297,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     {
         $this->requireTransaction();
         $q = $this->db->prepare("UPDATE booking_requests SET a4_request_data=:snapshot, version=version+1, updated_by=:actor
-            WHERE id=:id AND version=:version AND workflow_status IN ('submitted','under_review','pending_approval')".$this->activeRequest);
+            WHERE id=:id AND version=:version AND workflow_status IN ('submitted','under_review')".$this->activeRequest);
         $q->execute(['snapshot'=>$snapshot, 'actor'=>$actorId, 'id'=>$id, 'version'=>$version]);
         return $q->rowCount() === 1;
     }

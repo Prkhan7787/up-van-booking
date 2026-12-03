@@ -17,53 +17,29 @@ final class BookingApprovalController
     {
         if (!(new AuthorizationPolicy())->allows($actor->roles, 'reports.view')) throw new AuthorizationException();
         if (!BookingRuntimeFeature::officerReadEnabled()) { http_response_code(503); echo 'ระบบยังไม่เปิดอ่านรายงาน'; return; }
-        $db = \App\Database\ConnectionFactory::connect('driver_auth_test');
-        $where = \App\Database\BookingSoftDelete::available($db) ? ' WHERE deleted_at IS NULL' : '';
-        $query = $db->prepare('SELECT workflow_status, COUNT(*) AS total FROM booking_requests'.$where.' GROUP BY workflow_status ORDER BY workflow_status');
-        $query->execute();
         View::renderWithWorkspaceLayout('booking/report', ['pageTitle'=>'รายงานคำร้อง','activeNav'=>'reports',
-            'workspaceRoles'=>$actor->roles,'workspaceAuthenticated'=>true,'rows'=>$query->fetchAll(\PDO::FETCH_ASSOC)]);
+            'workspaceRoles'=>$actor->roles,'workspaceAuthenticated'=>true,'rows'=>(new \App\Services\BookingReportService())->statusTotals()]);
     }
 
     public function index(AuthenticatedPrincipal $actor): void
     {
-        $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>10000]]) ?: 1;
-        $service = BookingRuntimeFeature::approvalService('read');
-        $layout = ['pageTitle'=>'ติดตามการลงนาม','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'activeNav'=>'director-approval'];
-        if ($service === null) {
-            http_response_code(503);
-            View::renderWithWorkspaceLayout('booking/unavailable', $layout + ['message'=>'ระบบยังไม่เปิดอ่านคำร้อง']);
-            return;
-        }
-        View::renderWithWorkspaceLayout('director/approval-requests', $layout + ['rows'=>$service->pendingList($actor, $page),'page'=>$page]);
+        header('Location: /dashboard', true, 303);
     }
 
     public function detail(AuthenticatedPrincipal $actor): void
     {
-        $id = self::positiveInt($_GET['id'] ?? null);
-        $service = BookingRuntimeFeature::approvalService('read');
-        if ($service === null) {
-            http_response_code(503);
-            echo 'ระบบยังไม่เปิดอ่านคำร้อง';
-            return;
-        }
-        if ($id === null) throw new AuthorizationException();
-        $row = $service->pendingDetail($actor, $id);
-        View::render('form-preview', [
-            'formData'=>RequesterA4Presenter::formData($row), 'documentMode'=>true, 'sharedRow'=>$row,
-            'documentBack'=>'/executive/documents',
-        ]);
+        header('Location: /dashboard', true, 303);
     }
 
     public function legacyIndex(): void
     {
-        header('Location: /executive/documents', true, 303);
+        header('Location: /dashboard', true, 303);
     }
 
     public function legacyDetail(): void
     {
         $id = self::positiveInt($_GET['id'] ?? null);
-        header('Location: /executive/documents' . ($id ? '/detail?id='.$id : ''), true, 303);
+        header('Location: /dashboard', true, 303);
     }
 
     public function myRequests(AuthenticatedPrincipal $actor): void
@@ -76,7 +52,33 @@ final class BookingApprovalController
             return;
         }
         $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>10000]]) ?: 1;
-        View::renderWithWorkspaceLayout('booking/my-requests', $layout + ['rows'=>$service->ownedList($actor,$page),'page'=>$page]);
+        $policy = new AuthorizationPolicy();
+        $canDeleteOwnSubmitted = $policy->allows($actor->roles,'booking.submitted.delete_own');
+        $canDeleteOwnAny = $policy->allows($actor->roles,'booking.request.delete_own');
+        $rows=$service->ownedList($actor,$page);
+        $allStatusDeleteEnabled=$canDeleteOwnAny && BookingRuntimeFeature::allStatusDeleteService()!==null;
+        $submittedDeleteEnabled=false;
+        $deletableSubmittedIds=[];
+        if ($canDeleteOwnSubmitted && BookingRuntimeFeature::requesterSubmittedDeleteEnabled()) {
+            try {
+                $deleteService=BookingRuntimeFeature::requesterSubmittedDeleteService();
+                if ($deleteService!==null) {
+                    $deletableSubmittedIds=$deleteService->eligibleOwnSubmittedDeletionIds($actor,$rows);
+                    $submittedDeleteEnabled=true;
+                }
+            } catch (\App\Core\RequesterBookingUnavailableException) {
+                // Missing grants, wrong target identity, or unverified schema keeps controls closed.
+            }
+        }
+        View::renderWithWorkspaceLayout('booking/my-requests', $layout + [
+            'rows'=>$rows,'page'=>$page,
+            'csrfToken'=>Csrf::token(),
+            'canDeleteOwnSubmitted'=>$canDeleteOwnSubmitted,
+            'submittedDeleteEnabled'=>$submittedDeleteEnabled,
+            'deletableSubmittedIds'=>$deletableSubmittedIds,
+            'canDeleteOwnRequest'=>$canDeleteOwnAny,
+            'allStatusDeleteEnabled'=>$allStatusDeleteEnabled,
+        ]);
     }
 
     public function myDetail(AuthenticatedPrincipal $actor): void
@@ -101,16 +103,14 @@ final class BookingApprovalController
     }
 
     public function sign(AuthenticatedPrincipal $actor): void { $this->write($actor, 'sign'); }
-    public function forward(AuthenticatedPrincipal $actor): void { $this->write($actor, 'forward'); }
-    public function recall(AuthenticatedPrincipal $actor): void { $this->write($actor, 'recall'); }
+    public function officerResult(AuthenticatedPrincipal $actor): void { $this->write($actor, 'officer_result'); }
 
     private function write(AuthenticatedPrincipal $actor, string $capability): void
     {
         header('Content-Type: application/json; charset=UTF-8');
         $permission = match ($capability) {
-            'forward'=>'booking.officer_request.forward',
+            'officer_result'=>'booking.officer_request.forward',
             'sign'=>'booking.signature.own',
-            'recall'=>'booking.officer_request.recall',
         };
         if (!(new AuthorizationPolicy())->allows($actor->roles, $permission)) {
             $this->json(403, 'FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์ทำรายการ');
@@ -127,14 +127,13 @@ final class BookingApprovalController
             return;
         }
         try {
-            $service = BookingRuntimeFeature::approvalService($capability === 'recall' ? 'forward' : $capability);
+            $service = BookingRuntimeFeature::approvalService($capability);
             if ($service === null) {
                 $this->json(503, 'BOOKING_GATE_CLOSED', 'ระบบยังไม่เปิดให้ทำรายการนี้');
                 return;
             }
             match ($capability) {
-                'forward'=>$service->forward($actor, $id, $version, $_POST),
-                'recall'=>$service->recall($actor, $id, $version),
+                'officer_result'=>$service->submitOfficerResult($actor, $id, $version, $_POST),
                 'sign'=>$service->sign($actor,$id,$version,is_string($_POST['signer_name'] ?? null) ? trim($_POST['signer_name']) : ''),
             };
             echo json_encode(['status'=>'saved'], JSON_THROW_ON_ERROR);
@@ -146,6 +145,9 @@ final class BookingApprovalController
             $message = match ($error->getMessage()) {
                 'BOOKING_NOTIFICATION_ALREADY_PUBLISHED'=>'คำร้องนี้แจ้งผลให้ผู้ขอแล้ว',
                 'BOOKING_NOTIFICATION_NO_DECISION'=>'คำร้องนี้ยังไม่มีผลพิจารณาที่แจ้งได้',
+                'BOOKING_OFFICER_RESULT_REQUIRED'=>'กรุณาเลือกผลในส่วนที่ 3',
+                'BOOKING_OFFICER_RESULT_REASON_REQUIRED'=>'กรุณาระบุเหตุผลที่ไม่สามารถจัดรถให้ได้',
+                'BOOKING_OFFICER_RESULT_ALREADY_PUBLISHED'=>'คำร้องนี้แจ้งผลแก่ผู้ร้องแล้ว',
                 'BOOKING_FORWARD_FIELDS_BLANK'=>'กรุณากรอกข้อมูลในช่องที่มีกรอบสีแดง',
                 'BOOKING_INFORMATION_INCOMPLETE'=>'ข้อมูลที่ต้องใช้พิจารณาอนุมัติยังไม่ครบ',
                 'BOOKING_VEHICLE_UNAVAILABLE'=>'รถที่เลือกไม่พร้อมใช้งาน',

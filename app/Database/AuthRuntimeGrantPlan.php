@@ -17,7 +17,9 @@ final class AuthRuntimeGrantPlan
                 'INSERT'=>['bucket_scope','bucket_digest','window_started_at','attempt_count'],
                 'UPDATE'=>['window_started_at','attempt_count'],
             ],
-            'audit_logs'=>['INSERT'=>['user_id','action','entity_type','entity_id','metadata']],
+            'audit_logs'=>[
+                'INSERT'=>['user_id','action','entity_type','entity_id','metadata'],
+            ],
         ]];
     }
 

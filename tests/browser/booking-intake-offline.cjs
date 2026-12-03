@@ -27,7 +27,7 @@ function render(mode) {
   for (const width of [360, 768, 1440]) {
     await page.setViewportSize({ width, height: 980 });
     await page.goto(render('officer'));
-    assert.equal(await page.locator('h1').innerText(), 'คำร้องที่ส่งแล้ว');
+    assert.equal(await page.locator('h1').innerText(), 'คำร้องทั้งหมด');
     assert.equal(await page.locator('tbody tr').count(), 0, 'offline officer page has no fabricated requests');
     assert(await page.getByText('ยังไม่มีคำร้องที่ส่งเข้ามา').isVisible());
     assert.equal(await page.locator('a[href^="/officer/booking-requests/detail"]').count(), 0);
@@ -36,12 +36,10 @@ function render(mode) {
     if (width === 360) await page.screenshot({ path: path.join(artifacts, 'booking-officer-queue-offline-mobile.png'), fullPage: true });
     await page.goto(render('officer-filled'));
     assert.equal(await page.locator('thead th').count(), 7);
-    assert.equal(await page.getByText('ยังไม่แจ้งผู้ขอ',{exact:true}).count(), 1);
+    assert.equal(await page.getByText('ยังไม่แจ้งผล',{exact:true}).count(), 2);
     assert.equal(await page.getByText('แจ้งผู้ขอแล้ว',{exact:true}).count(), 1);
-    assert.equal(await page.locator('[data-booking-recall-button]').count(), 1);
-    assert(await page.locator('[data-booking-recall-button]').isDisabled());
     assert.deepEqual(await page.locator('tbody tr td:first-child').allTextContents().then(items => items.map(item => item.trim())),
-      ['รอตรวจสอบ', 'รอตรวจสอบ', 'รออนุมัติ', 'อนุมัติแล้ว', 'ไม่อนุมัติ']);
+      ['รอตรวจสอบ', 'รอตรวจสอบ', 'อนุมัติแล้ว', 'อนุมัติแล้ว', 'ไม่อนุมัติ']);
     assert.equal(await page.getByText('UPV-SYSTEM-FIXTURE').count(), 0);
     assert.equal(await page.getByText('ปลายทางทดสอบ', { exact: true }).count(), 4);
     assert.equal((await page.locator('tbody tr').first().locator('td').nth(2).innerText()).trim(), '—');
@@ -69,7 +67,7 @@ function render(mode) {
   const deleteButton = deleteForm.getByRole('button', { name: 'ลบ', exact: true });
   await deleteButton.click();
   await page.getByRole('heading', { name: 'ยืนยันการลบคำร้อง?' }).waitFor();
-  assert(await page.getByText('คำร้องจะถูกนำออกจากรายการปกติ แต่ยังเก็บประวัติไว้', { exact: true }).isVisible());
+  assert(await page.getByText('ระบบจะนำคำร้องออกจากรายการและเก็บประวัติไว้ หากงานเดินรถเริ่มแล้วหรือคนขับรับทราบแล้ว ระบบจะไม่อนุญาตให้ลบ', { exact: true }).isVisible());
   await page.getByRole('button', { name: 'ยกเลิก', exact: true }).click();
   assert.equal(deletePosts, 0);
   assert.equal(await page.locator('tbody tr').count(), 5);
@@ -78,38 +76,7 @@ function render(mode) {
   await page.locator('a[href="/officer/booking-requests/detail?id=1"]').waitFor({ state: 'detached' });
   assert.equal(deletePosts, 1);
   assert.equal(await page.locator('tbody tr').count(), 4);
-  for (const width of [360, 1440]) {
-    await page.setViewportSize({width,height:980});
-    const recallPage = render('officer-recall-enabled');
-    await page.goto(recallPage);
-    const form = page.locator('[data-booking-recall]');
-    await form.evaluate(el => { el.action = 'https://fixture.invalid/booking-recall'; });
-    let requests = 0;
-    const mockRecall = async route => {
-      requests++;
-      assert.equal(route.request().method(), 'POST');
-      assert.match(route.request().postData(), /fixture-csrf/);
-      assert.match(route.request().postData(), /name="booking_id"[\s\S]*?3/);
-      assert.match(route.request().postData(), /name="booking_version"[\s\S]*?2/);
-      fs.copyFileSync(fileURLToPath(render('officer-after-recall')),fileURLToPath(recallPage));
-      await route.fulfill({json:{status:'saved'},headers:{'access-control-allow-origin':'*'}});
-    };
-    await page.route('https://fixture.invalid/booking-recall',mockRecall);
-    const recall = form.getByRole('button',{name:'ยกเลิกการส่งต่อ',exact:true});
-    await recall.click();
-    await page.getByRole('heading',{name:'ยกเลิกการส่งต่อคำร้อง?'}).waitFor();
-    assert(await page.getByText('คำร้องจะกลับมาให้เจ้าหน้าที่แก้ไข และสามารถส่งให้ผู้อำนวยการพิจารณาอีกครั้งได้',{exact:true}).isVisible());
-    await page.getByRole('button',{name:'กลับ',exact:true}).click();
-    assert.equal(requests,0);
-    await recall.click();
-    await page.getByRole('button',{name:'ยืนยันการดึงกลับ',exact:true}).click();
-    await recall.waitFor({state:'detached'});
-    assert.equal(requests,1);
-    assert.equal((await page.locator('tbody tr').nth(2).locator('td').first().innerText()).trim(),'รอตรวจสอบ');
-    assert.equal(await page.locator('tbody tr').count(),5);
-    assert.equal(await page.getByRole('link',{name:'ดูรายละเอียด'}).nth(2).getAttribute('href'),'/officer/booking-requests/detail?id=3');
-    await page.unroute('https://fixture.invalid/booking-recall',mockRecall);
-  }
+  assert.equal(await page.locator('[data-booking-recall-button]').count(),0,'retired signing stage has no recall action');
   await page.goto(render('requester'));
   assert.equal(await page.locator('#booking-submit-form').count(), 1);
   assert.equal(await page.locator('#submit-booking-request').isDisabled(), true, 'Requester button is visibly closed until Write Gate approval');
@@ -118,7 +85,7 @@ function render(mode) {
   for (const name of ['document_number_prefix', 'request_number_suffix']) {
     const field = page.locator('#' + name);
     assert.equal(await field.inputValue(), '');
-    assert.equal(await field.isEditable(), true);
+    assert.equal(await field.isEditable(), false, 'Requester cannot edit officer-controlled document numbering fields');
   }
   assert.equal(await page.locator('.approval-section input').first().isEnabled(), false, 'Requester cannot edit Section 3 in A4 preview');
   const desktopButton = await page.locator('#submit-booking-request').boundingBox();

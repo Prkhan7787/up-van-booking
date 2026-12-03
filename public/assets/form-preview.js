@@ -127,6 +127,47 @@ if (submitForm && submitButton) {
     { key: 'expense_source', label: 'แหล่งค่าใช้จ่าย', message: 'เลือกแหล่งค่าใช้จ่าย' }
   ];
   let validationAttempted = false;
+  const submissionAvailable = submitForm.dataset.submissionEnabled === 'true' && !submitButton.disabled;
+  const readyMessage = submitForm.querySelector('[data-booking-ready]');
+  const dateFieldLabels = {
+    departure_date: 'วันที่ออกเดินทาง', departure_time: 'เวลาออกเดินทาง',
+    return_date: 'วันที่กลับ', return_time: 'เวลากลับ'
+  };
+  const thaiMonths = new Map([
+    ['มกราคม', 1], ['กุมภาพันธ์', 2], ['มีนาคม', 3], ['เมษายน', 4], ['พฤษภาคม', 5], ['มิถุนายน', 6],
+    ['กรกฎาคม', 7], ['สิงหาคม', 8], ['กันยายน', 9], ['ตุลาคม', 10], ['พฤศจิกายน', 11], ['ธันวาคม', 12]
+  ]);
+  function parseA4Date(value) {
+    const input = String(value || '').trim();
+    let year, month, day;
+    let match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(input);
+    if (match) [, year, month, day] = match;
+    if (!match) {
+      match = /^(\d{1,2})\s+([^\s]+)\s+(\d{4})$/u.exec(input);
+      if (match) {
+        day = match[1]; month = thaiMonths.get(match[2]); year = match[3];
+        if (!month) return null;
+      }
+    }
+    if (!match) {
+      match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(input);
+      if (match) [, day, month, year] = match;
+    }
+    if (!match) return null;
+    year = Number(year); month = Number(month); day = Number(day);
+    if (year > 2400) year -= 543;
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) return null;
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+  function bangkokNowKey() {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date());
+    const value = Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+    return `${value.year}-${value.month}-${value.day}T${value.hour}:${value.minute}`;
+  }
   function fieldElements(name) {
     if (name === 'travel_type') return [...submitForm.querySelectorAll('[name="travel_type"]')];
     if (name === 'expense_source') return [...submitForm.querySelectorAll('[name="expense_source"]')];
@@ -167,7 +208,40 @@ if (submitForm && submitButton) {
     windowFields.filter(name => !missingWindowFields.includes(name)).forEach(name => setFieldInvalid(name, false));
     const vehicle = submitForm.elements.namedItem('vehicle_id');
     const hasVehicle = vehicle instanceof HTMLInputElement && /^\d+$/.test(vehicle.value) && Number(vehicle.value) > 0;
-    const scheduleMissing = !hasVehicle || missingWindowFields.length > 0;
+    let scheduleMissing = !hasVehicle || missingWindowFields.length > 0;
+    const dateIssueMessages = {};
+    if (missingWindowFields.length === 0) {
+      const startDate = submitForm.elements.namedItem('departure_date');
+      const startTime = submitForm.elements.namedItem('departure_time');
+      const endDate = submitForm.elements.namedItem('return_date');
+      const endTime = submitForm.elements.namedItem('return_time');
+      const startDay = startDate instanceof HTMLInputElement ? parseA4Date(startDate.value) : null;
+      const endDay = endDate instanceof HTMLInputElement ? parseA4Date(endDate.value) : null;
+      const validTime = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value || '');
+      const addDateIssue = (name, message) => {
+        if (!missingWindowFields.includes(name)) missingWindowFields.push(name);
+        dateIssueMessages[name] = message;
+        setFieldInvalid(name, true);
+        scheduleMissing = true;
+      };
+      if (!startDay) addDateIssue('departure_date', 'รูปแบบวันที่ไม่ถูกต้อง');
+      if (!(startTime instanceof HTMLInputElement) || !validTime(startTime.value)) addDateIssue('departure_time', 'กรุณากรอกเวลาแบบ ชั่วโมง:นาที');
+      if (!endDay) addDateIssue('return_date', 'รูปแบบวันที่ไม่ถูกต้อง');
+      if (!(endTime instanceof HTMLInputElement) || !validTime(endTime.value)) addDateIssue('return_time', 'กรุณากรอกเวลาแบบ ชั่วโมง:นาที');
+      if (startDay && endDay && startTime instanceof HTMLInputElement && endTime instanceof HTMLInputElement
+        && validTime(startTime.value) && validTime(endTime.value)) {
+        const startKey = `${startDay}T${startTime.value}`;
+        const endKey = `${endDay}T${endTime.value}`;
+        if (startKey <= bangkokNowKey()) {
+          addDateIssue('departure_date', 'วันและเวลาออกเดินทางต้องอยู่ในอนาคต');
+          setFieldInvalid('departure_time', true);
+        }
+        if (endKey <= startKey) {
+          addDateIssue('return_date', 'วันและเวลากลับต้องอยู่หลังเวลาออกเดินทาง');
+          setFieldInvalid('return_time', true);
+        }
+      }
+    }
     if (validationSummary instanceof HTMLElement) {
       validationSummary.replaceChildren();
       if (missing.length || scheduleMissing) {
@@ -202,14 +276,14 @@ if (submitForm && submitButton) {
             const link = document.createElement('a');
             link.href = '#';
             link.dataset.bookingFocus = name;
-            link.textContent = 'กรอก' + windowLabels[name];
+            link.textContent = windowLabels[name] + (dateIssueMessages[name] ? ': ' + dateIssueMessages[name] : ': กรุณากรอกข้อมูล');
             row.append(link);
             list.append(row);
           }
         }
         validationSummary.append(list);
         const note = document.createElement('p');
-        note.textContent = 'ยังส่งคำร้องได้ แต่เจ้าหน้าที่จะเห็นสถานะข้อมูลไม่ครบ และยังไม่กันช่วงเวลารถจนกว่าจะระบุข้อมูลให้ครบ';
+        note.textContent = 'กรอกช่องที่แสดงสีแดงให้ครบและแก้วันเวลาให้ถูกต้องก่อนส่งคำร้อง';
         validationSummary.append(note);
         validationSummary.hidden = false;
       } else {
@@ -222,21 +296,65 @@ if (submitForm && submitButton) {
     const link = event.target instanceof Element ? event.target.closest('[data-booking-focus]') : null;
     if (!(link instanceof HTMLAnchorElement)) return;
     event.preventDefault();
+    if (link.dataset.bookingFocus === 'vehicle_id') {
+      window.location.assign('/bookings/calendar');
+      return;
+    }
     fieldElements(link.dataset.bookingFocus || '')[0]?.focus();
   });
+  function showServerFieldErrors(result) {
+    const errors = result && typeof result.field_errors === 'object' && result.field_errors !== null
+      ? Object.entries(result.field_errors) : [];
+    if (!errors.length || !(validationSummary instanceof HTMLElement)) return false;
+    validationSummary.replaceChildren();
+    const title = document.createElement('strong');
+    title.textContent = 'ตรวจพบข้อมูลที่ต้องแก้';
+    validationSummary.append(title);
+    const list = document.createElement('ul');
+    for (const [name, message] of errors) {
+      setFieldInvalid(name, true);
+      const row = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '#';
+      link.dataset.bookingFocus = name;
+      const field = fieldElements(name)[0];
+      const label = field?.getAttribute('aria-label') || dateFieldLabels[name] || name;
+      link.textContent = `${label}: ${String(message)}`;
+      row.append(link);
+      list.append(row);
+    }
+    validationSummary.append(list);
+    validationSummary.hidden = false;
+    validationSummary.focus();
+    return true;
+  }
   submitForm.addEventListener('input', () => {
-    if (validationAttempted) validateRequiredFields();
+    if (validationAttempted && submissionAvailable && submitForm.dataset.submissionEnabled === 'true') {
+      const complete = validateRequiredFields();
+      submitButton.disabled = !complete;
+      if (readyMessage) readyMessage.hidden = !complete;
+    }
   });
   submitForm.addEventListener('change', () => {
-    if (validationAttempted) validateRequiredFields();
+    if (validationAttempted && submissionAvailable && submitForm.dataset.submissionEnabled === 'true') {
+      const complete = validateRequiredFields();
+      submitButton.disabled = !complete;
+      if (readyMessage) readyMessage.hidden = !complete;
+    }
   });
   submitForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (submitButton.disabled || submitForm.dataset.submissionEnabled !== 'true') return;
-    if (!submitForm.reportValidity()) return;
     validationAttempted = true;
     const complete = validateRequiredFields();
-    if (!complete) validationSummary?.focus();
+    if (!complete) {
+      submitButton.disabled = submissionAvailable;
+      if (readyMessage) readyMessage.hidden = true;
+      validationSummary?.focus();
+      return;
+    }
+    if (readyMessage) readyMessage.hidden = false;
+    if (!submitForm.reportValidity()) return;
     if (typeof window.Swal === 'undefined') {
       window.alert('ไม่สามารถเปิดหน้าต่างยืนยันได้ กรุณาโหลดหน้าใหม่');
       return;
@@ -252,6 +370,7 @@ if (submitForm && submitButton) {
     });
     if (!confirmation.isConfirmed || submitButton.disabled || submitForm.dataset.submissionEnabled !== 'true') return;
     submitButton.disabled = true;
+    if (readyMessage) readyMessage.hidden = true;
     submitButton.setAttribute('aria-busy', 'true');
     try {
       const response = await fetch(submitForm.action, {
@@ -262,8 +381,14 @@ if (submitForm && submitButton) {
       });
       const result = await response.json();
       if (!response.ok) {
-        if (result.error === 'SUBMISSION_GATE_CLOSED') submitButton.disabled = true;
-        else submitButton.disabled = false;
+        if (result.error === 'SUBMISSION_GATE_CLOSED') {
+          submitForm.dataset.submissionEnabled = 'false';
+          submitButton.disabled = true;
+        } else {
+          submitButton.disabled = false;
+          if (readyMessage) readyMessage.hidden = true;
+          showServerFieldErrors(result);
+        }
         await window.Swal.fire({ icon: 'error', title: 'ยังส่งคำร้องไม่ได้', text: result.message || 'กรุณาตรวจข้อมูลและลองใหม่' });
         return;
       }
@@ -331,6 +456,18 @@ for (const workflowForm of document.querySelectorAll('[data-workflow-action]')) 
           }
         }
         const payload = new FormData(workflowForm);
+        if (workflowForm.hasAttribute('data-officer-result')) {
+          const outcome = payload.get('approval_outcome');
+          if (!['approved', 'rejected'].includes(outcome)) {
+            await window.Swal.fire({ icon: 'warning', title: 'กรุณาเลือกผลในส่วนที่ 3' });
+            return;
+          }
+          if (outcome === 'rejected' && !`${payload.get('rejection_reason') || ''}${payload.get('rejection_reason_continued') || ''}`.trim()) {
+            await window.Swal.fire({ icon: 'warning', title: 'กรุณาระบุเหตุผลที่ไม่สามารถจัดรถให้ได้' });
+            workflowForm.querySelector('[data-approval-reason]')?.focus();
+            return;
+          }
+        }
         const publishing = button.hasAttribute('data-publish-decision');
         const outcome = payload.get('approval_outcome');
         if (publishing && !['approved', 'rejected'].includes(outcome)) {

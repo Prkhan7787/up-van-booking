@@ -11,15 +11,15 @@ use App\Modules\Booking\{A4RequestSnapshot,BookingApprovalRepository,BookingAppr
 
 final class ApprovalFixture implements BookingApprovalRepository
 {
-    public array $rows = [], $reviews = [], $decisions = [], $history = [], $audits = [], $locks = [], $notifications = [];
+    public array $rows = [], $reviews = [], $decisions = [], $history = [], $audits = [], $locks = [], $notifications = [], $officerResults = [];
     public bool $conflict = false, $auditFailure = false, $vehicleActive = true;
 
     public function transaction(callable $operation): mixed
     {
-        $before = [$this->rows,$this->reviews,$this->decisions,$this->history,$this->audits,$this->notifications];
+        $before = [$this->rows,$this->reviews,$this->decisions,$this->history,$this->audits,$this->notifications,$this->officerResults];
         try { return $operation(); }
         catch (Throwable $error) {
-            [$this->rows,$this->reviews,$this->decisions,$this->history,$this->audits,$this->notifications] = $before;
+            [$this->rows,$this->reviews,$this->decisions,$this->history,$this->audits,$this->notifications,$this->officerResults] = $before;
             throw $error;
         }
     }
@@ -43,11 +43,6 @@ final class ApprovalFixture implements BookingApprovalRepository
     {
         $this->audits[] = ['edit', $actorId, $changedFields];
     }
-    public function approvalList(int $limit, int $offset): array
-    {
-        return array_slice(array_filter($this->rows, fn($row)=>$row['workflow_status']==='pending_approval'), $offset, $limit);
-    }
-    public function recordProposal(int $id, int $actorId): void { $this->reviews[$id] = $actorId; }
     public function ownedList(int $owner, int $limit, int $offset): array
     {
         return array_slice(array_filter($this->rows,fn($row)=>(int)$row['requester_id']===$owner),$offset,$limit);
@@ -56,7 +51,7 @@ final class ApprovalFixture implements BookingApprovalRepository
     {
         $row = $this->rows[$id] ?? null;
         if (!$row || (int)$row['requester_id']!==$owner) return null;
-        return $row + ['notified_outcome'=>$this->notifications[$id]['outcome'] ?? null];
+        return $row + ['notified_outcome'=>$this->officerResults[$id]['outcome'] ?? $this->notifications[$id]['outcome'] ?? null];
     }
     public function decisionOutcome(int $id): ?string { return $this->decisions[$id]['outcome'] ?? null; }
     public function publishNotification(int $id, int $actorId, string $outcome): bool
@@ -64,6 +59,17 @@ final class ApprovalFixture implements BookingApprovalRepository
         if (isset($this->notifications[$id])) return false;
         $this->notifications[$id] = ['actor'=>$actorId,'outcome'=>$outcome];
         return true;
+    }
+    public function publishOfficerResult(int $id, int $actorId, string $outcome): bool
+    {
+        if (isset($this->officerResults[$id])) return false;
+        $this->officerResults[$id] = ['actor'=>$actorId,'outcome'=>$outcome];
+        return true;
+    }
+    public function auditOfficerResult(int $id, int $actorId, string $outcome, int $version): void
+    {
+        if ($this->auditFailure) throw new RuntimeException('fixture-audit-error');
+        $this->audits[] = ['officer-result',$actorId,$outcome,$version];
     }
     public function recordDecision(int $id, int $actorId, array $authority, string $outcome, ?string $reason): void
     {
@@ -136,76 +142,49 @@ $post = [
 ];
 $row = array_replace($row, App\Modules\Booking\BookingSubmissionInput::fromA4($post,null,true)->fields);
 $repo->rows[1] = $row;
-checkApproval(deniesApproval(fn()=>$service->forward($requester,1,2,$post),AuthorizationException::class),'requester cannot forward');
-foreach ([[], ['destination'=>'ลำปาง', 'departure_date'=>'2030-01-10'], array_replace($post,['destination'=>"\u{00A0}"])] as $document) {
-    checkApproval(deniesApproval(fn()=>$service->forward($officer,1,2,$document),DomainException::class,'BOOKING_FORWARD_FIELDS_BLANK')
-        && $repo->rows[1]===$row && $repo->history===[], 'missing required text stops forwarding without writes');
-}
-foreach ([
-    8=>array_replace($post,['departure_date'=>'31/02/2569','departure_time'=>'เวลาเช้า','passenger_count'=>'หลายคน','vehicle_registration'=>'รอตรวจทะเบียน']),
-    9=>$post,
-    10=>$post,
-] as $id=>$document) {
-    $repo->rows[$id] = array_replace($row, ['id'=>$id,'requested_vehicle_id'=>$id===9?null:14]);
-    $repo->vehicleActive = $id !== 10;
-    $service->forward($officer,$id,2,$document);
-    $forwarded = $repo->rows[$id];
-    $form = RequesterA4Presenter::formData($forwarded);
-    checkApproval($forwarded['workflow_status']==='pending_approval'
-        && $forwarded['requested_start_at']===null && $forwarded['requested_end_at']===null,
-        'nonempty malformed, vehicle-less or inactive-vehicle A4 forwards without reserving time');
-    checkApproval($form['destination']===($document['destination']??'') && $form['departure_date']===($document['departure_date']??''),
-        'A4 retains entered text');
-    if ($id===8) checkApproval($forwarded['passenger_count']===null && $form['passenger_count']==='หลายคน'
-        && $form['vehicle_registration']==='รอตรวจทะเบียน' && $form['departure_time']==='เวลาเช้า','malformed values survive as document text only');
-    unset($repo->rows[$id]);
-}
-$repo->vehicleActive = true;
-$repo->history=[]; $repo->audits=[]; $repo->reviews=[];
-$repo->conflict = true;
-checkApproval(deniesApproval(fn()=>$service->forward($admin,1,2,$post),DomainException::class,'BOOKING_WINDOW_CONFLICT'),'valid overlapping window still blocks forward');
-$repo->conflict = false;
-$edited = array_replace($post, ['purpose'=>'แก้ไขก่อนส่ง','vehicle_registration'=>'ทะเบียนบน A4 พะเยา','vehicle_id'=>'999','approval_outcome'=>'rejected','rejection_reason'=>'ร่างโดย Admin']);
-$repo->rows[3] = array_replace($row,['id'=>3]);
-$beforeRollback = [$repo->rows,$repo->history,$repo->reviews,$repo->audits];
-$repo->auditFailure = true;
-checkApproval(deniesApproval(fn()=>$service->forward($admin,3,2,$edited),RuntimeException::class,'fixture-audit-error')
-    && [$repo->rows,$repo->history,$repo->reviews,$repo->audits] === $beforeRollback,'edit and draft roll back on workflow failure');
-$repo->auditFailure = false;
-$service->forward($admin,3,2,$edited);
-checkApproval($repo->rows[3]['requested_vehicle_id']===14 && RequesterA4Presenter::formData($repo->rows[3])['vehicle_registration']==='ทะเบียนบน A4 พะเยา','document text persisted independently of forged vehicle ID');
-checkApproval($repo->rows[3]['purpose']===$edited['purpose'] && $repo->rows[3]['workflow_status']==='pending_approval' && $repo->rows[3]['requested_start_at']==='2030-01-10 01:00:00'
-    && empty(A4RequestSnapshot::section3($repo->rows[3]['a4_request_data'],'section3_decision'))
-    && $repo->decisions===[], 'forward saves edits and records no decision');
-unset($repo->rows[3]);
-$repo->history=[]; $repo->audits=[];
-$repo->locks = [];
 
-$service->forward($officer,1,2,$post);
-$forwarded=$service->pendingDetail($director,1);
-$revision=$forwarded['version'];
-checkApproval($service->ownedDetail($requester,1)['version']===$revision && count($service->pendingList($director,1))===1,'one forward opens the same revision to both signers');
-checkApproval(deniesApproval(fn()=>$service->forward($officer,1,2,$post),DomainException::class),'duplicate forward rejected');
-checkApproval(deniesApproval(fn()=>$service->sign($admin,1,$revision,$post['requester_name']),AuthorizationException::class),'admin cannot sign for another owner');
-checkApproval(deniesApproval(fn()=>$service->ownedDetail($admin,1),AuthorizationException::class),'owner path checks actual owner');
-checkApproval(deniesApproval(fn()=>$service->sign($requester,1,$revision,'another name'),InvalidArgumentException::class),'signed name must match');
-$repo->auditFailure=true;
-checkApproval(deniesApproval(fn()=>$service->sign($requester,1,$revision,$post['requester_name']),RuntimeException::class)
-    && $repo->rows[1]['version']===$revision,'audit failure rolls signature back');
-$repo->auditFailure=false;
-$service->sign($requester,1,$revision,$post['requester_name']);
-$signed=$service->pendingDetail($director,1);
-$snapshot=json_decode($signed['a4_request_data'],true,32,JSON_THROW_ON_ERROR);
-checkApproval($snapshot['signatures'][$revision]['actor']===5 && $snapshot['signatures'][$revision]['revision']===$revision,'signed by current owner and revision recorded');
-checkApproval(isset($snapshot['signatures'][$revision]['signed_at']) && $snapshot['circulation']['executive_evidence']===null && $repo->decisions===[],'requester signing does not invent executive evidence');
-checkApproval(deniesApproval(fn()=>$service->sign($requester,1,$signed['version'],$post['requester_name']),DomainException::class),'cannot sign twice');
-$service->recall($officer,1,$signed['version']);
-$service->forward($officer,1,$repo->rows[1]['version'],array_replace($post,['purpose'=>'แก้ไขเอกสาร']));
-$new=json_decode($repo->rows[1]['a4_request_data'],true,32,JSON_THROW_ON_ERROR);
-checkApproval(isset($new['signatures'][$revision]) && !isset($new['signatures'][$new['circulation']['revision']])
-    && $new['circulation']['digest']!==$snapshot['circulation']['digest'],'old signature retained but does not certify revision');
+$resultRepo = new ApprovalFixture();
+$resultService = new BookingApprovalService($resultRepo);
+$resultRepo->rows[11] = array_replace($row, ['id'=>11,'version'=>2,'workflow_status'=>'submitted']);
+$resultPost = array_replace($post, [
+    'approval_outcome'=>'approved','rejection_reason'=>'','rejection_reason_continued'=>'',
+    'approver_printed_name'=>'ชื่อที่ปลอมจาก POST','approver_position'=>'ผู้พิจารณา','decision_day'=>'2','decision_month'=>'ธันวาคม','decision_year'=>'2569',
+]);
+checkApproval(deniesApproval(fn()=>$resultService->submitOfficerResult($officer,11,2,array_replace($resultPost,['approval_outcome'=>''])),InvalidArgumentException::class,'BOOKING_OFFICER_RESULT_REQUIRED'),
+    'officer result requires an explicit outcome');
+$resultRepo->auditFailure=true;
+checkApproval(deniesApproval(fn()=>$resultService->submitOfficerResult($officer,11,2,$resultPost),RuntimeException::class,'fixture-audit-error')
+    && $resultRepo->officerResults===[] && $resultRepo->rows[11]['workflow_status']==='submitted','notification and staging roll back when audit fails');
+$resultRepo->auditFailure=false;
+$resultService->submitOfficerResult($officer,11,2,$resultPost);
+$resultRow=$resultRepo->rows[11];
+$resultSnapshot=json_decode($resultRow['a4_request_data'],true,32,JSON_THROW_ON_ERROR);
+$resultOwnerForm=RequesterA4Presenter::formData($resultRepo->ownedDetail(11,5), ownerView:true);
+checkApproval($resultRow['workflow_status']==='awaiting_assignment' && $resultRepo->officerResults[11]['outcome']==='approved'
+    && $resultOwnerForm['approval_outcome']==='approved' && $resultOwnerForm['approver_position']==='ผู้พิจารณา',
+    'single result action publishes the officer outcome to the requester and prepares Section 3');
+checkApproval(($resultSnapshot['external_delivery']['status']??null)==='prepared_not_sent'
+    && !isset($resultSnapshot['circulation']) && empty($resultSnapshot['signatures']) && $resultRepo->decisions===[]
+    && $resultRepo->reviews===[]
+    && ($resultSnapshot['section3_officer_result']['approver_printed_name']??'')==='',
+    'officer result is separate from executive approval and does not fabricate a signature');
+checkApproval(deniesApproval(fn()=>$resultService->submitOfficerResult($officer,11,2,$resultPost),DomainException::class)
+    && count($resultRepo->officerResults)===1,'duplicate result submission is rejected');
+$resultRepo->rows[12]=array_replace($row,['id'=>12,'version'=>2,'workflow_status'=>'submitted']);
+checkApproval(deniesApproval(fn()=>$resultService->submitOfficerResult($officer,12,2,array_replace($resultPost,['approval_outcome'=>'rejected'])),InvalidArgumentException::class,'BOOKING_OFFICER_RESULT_REASON_REQUIRED'),
+    'rejection result requires a reason');
+$resultRepo->rows[12]=array_replace($row,['id'=>12,'version'=>2,'workflow_status'=>'submitted']);
+$resultService->submitOfficerResult($officer,12,2,array_replace($resultPost,['approval_outcome'=>'rejected','rejection_reason'=>'จัดรถให้ไม่ได้']));
+$rejectedForm=RequesterA4Presenter::formData($resultRepo->ownedDetail(12,5),ownerView:true);
+checkApproval($resultRepo->rows[12]['workflow_status']==='closed_rejected'
+    && $resultRepo->officerResults[12]['outcome']==='rejected'
+    && $rejectedForm['approval_outcome']==='rejected' && $rejectedForm['rejection_reason']==='จัดรถให้ไม่ได้',
+    'officer rejection becomes the final status and requester sees its reason directly');
 $routes=require dirname(__DIR__).'/routes/web.php';
-checkApproval(!isset($routes['POST /director/approval-requests/decision']) && $routes['GET /director/approval-requests'][1]==='legacyIndex','retired actions and safe bookmarks');
+checkApproval(!isset($routes['POST /director/approval-requests/decision'])
+    && !isset($routes['POST /officer/booking-requests/forward']) && !isset($routes['POST /officer/booking-requests/recall'])
+    && !isset($routes['POST /executive/documents/section3-draft'])
+    && $routes['GET /director/approval-requests'][1]==='legacyIndex','retired actions and safe bookmarks');
 $policy=new App\Services\AuthorizationPolicy();
 foreach(['requester','vehicle_officer','approver','driver','admin'] as $role){
     checkApproval($policy->allows([$role],'travel_estimate.view')===in_array($role,['vehicle_officer','admin'],true),'calculator role '.$role);

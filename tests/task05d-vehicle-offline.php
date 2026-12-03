@@ -256,7 +256,7 @@ vehicleCheck(!str_contains($vehicleRepoSource,"RuntimeColumnProbe::inspect(\$db,
 $preflightSource=file_get_contents(dirname(__DIR__).'/scripts/task04c-1a-readonly-preflight.php');
 vehicleCheck(str_contains($preflightSource,'RuntimeColumnProbe::inspect') && !str_contains($preflightSource,'$probeOptionalColumn') && str_contains($preflightSource,"'registration_province_probe_reason'") && str_contains($preflightSource,"'requested_vehicle_probe_reason'"),'read-only preflight reports safe probe states instead of mapping privilege errors to PRESENT');
 vehicleCheck(str_contains($sql,"if (!\$this->requestedVehicleEnabled) throw new \\RuntimeException('REQUESTED_VEHICLE_SCHEMA_REQUIRED');"),'availability fails closed when requested vehicle schema is unavailable');
-vehicleCheck(str_contains($sql,"workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned')"),'submitted through assigned workflow states block only their requested vehicle');
+vehicleCheck(str_contains($sql,"workflow_status IN ('submitted','under_review','awaiting_assignment','assigned')"),'submitted through assigned workflow states block only their requested vehicle');
 vehicleCheck(!str_contains($sql,'requester_name') && !str_contains($sql,'requester_phone'),'calendar read omits other requesters personal data');
 $calendarView=file_get_contents(dirname(__DIR__).'/app/Views/booking/calendar.php');
 vehicleCheck(!str_contains($calendarView,'ภาพรวมรถทุกคัน') && str_contains($calendarView,'name="vehicle_id"') && str_contains($calendarView,'vehicleId===(int)$vehicle[\'id\']') && !str_contains($calendarView,'กรองคันนี้'),'calendar selector uses active vehicle ID without an overview or filter button');

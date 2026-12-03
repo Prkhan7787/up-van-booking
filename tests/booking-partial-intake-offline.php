@@ -57,9 +57,8 @@ partialCheck($row['request_number']===$receipt['request_number'] && $row['reques
     && $numberFields['document_number_prefix']==='กจ 007' && $numberFields['request_number_suffix']==='2569'
     && !array_key_exists('request_number',$numberFields),'submitted document numbers round-trip separately from server identity');
 foreach ([
-    ['submitted', 'รอตรวจสอบ', 'bg-blue-600'],
-    ['under_review', 'รอตรวจสอบ', 'bg-blue-600'],
-    ['pending_approval', 'รออนุมัติ', 'bg-yellow-500'],
+    ['submitted', 'รอตรวจสอบ', 'bg-yellow-500'],
+    ['under_review', 'รอตรวจสอบ', 'bg-yellow-500'],
     ['awaiting_assignment', 'อนุมัติแล้ว', 'bg-green-600'],
     ['closed_rejected', 'ไม่อนุมัติ', 'bg-red-600'],
 ] as [$workflow, $label, $dot]) {

@@ -11,6 +11,7 @@ use App\Core\View;
 use App\Models\AuthenticatedPrincipal;
 use App\Modules\Booking\BookingSubmissionService;
 use App\Modules\Booking\OfficerBookingDeletionService;
+use App\Modules\Booking\BookingRequestDeletionService;
 use App\Modules\Booking\RequesterA4Presenter;
 use App\Services\AuthorizationPolicy;
 
@@ -20,21 +21,24 @@ final class OfficerBookingController
         private readonly ?BookingSubmissionService $service=null,
         private readonly ?BookingSubmissionService $editService=null,
         private readonly ?OfficerBookingDeletionService $deleteService=null,
+        private readonly ?BookingRequestDeletionService $allStatusDeleteService=null,
     ) {}
     public function index(?AuthenticatedPrincipal $actor=null): void
     {
         $this->authorize($actor);
-        if($this->service===null){http_response_code(503);View::renderWithWorkspaceLayout('booking/unavailable',$this->layout($actor,'คำร้องงานยานพาหนะ')+['message'=>'หน้ายังไม่พร้อมใช้งาน ต้องอนุมัติ Read Capability และตรวจ Runtime Grants ก่อน']);return;}
+        if($this->service===null){http_response_code(503);View::renderWithWorkspaceLayout('booking/unavailable',$this->layout($actor,'คำร้องทั้งหมด')+['message'=>'หน้ายังไม่พร้อมใช้งาน ต้องอนุมัติ Read Capability และตรวจ Runtime Grants ก่อน']);return;}
         $page=$this->pageNumber($_GET['page']??'1');
         $policy = new AuthorizationPolicy();
         $canDelete = $policy->allows($actor->roles, 'booking.officer_request.delete');
         $canRecall = $policy->allows($actor->roles, 'booking.officer_request.recall');
         $recallEnabled = $canRecall && BookingRuntimeFeature::officerReadEnabled() && BookingRuntimeFeature::officerEditEnabled();
-        View::renderWithWorkspaceLayout('officer/booking-requests',$this->layout($actor,'คำร้องงานยานพาหนะ')+[
+        View::renderWithWorkspaceLayout('officer/booking-requests',$this->layout($actor,'คำร้องทั้งหมด')+[
             'rows'=>$this->service->officerList($actor,$page),'page'=>$page,'canDelete'=>$canDelete,
             'canRecall'=>$canRecall,'recallEnabled'=>$recallEnabled,'recallCsrf'=>$recallEnabled ? Csrf::token() : '',
             'deleteEnabled'=>$canDelete && $this->deleteService!==null,
             'deleteCsrf'=>$canDelete && $this->deleteService!==null ? Csrf::token() : '',
+            'allStatusDeleteEnabled'=>$canDelete && $this->allStatusDeleteService!==null,
+            'allStatusDeleteCsrf'=>$canDelete && $this->allStatusDeleteService!==null ? Csrf::token() : '',
         ]);
     }
     public function detail(?AuthenticatedPrincipal $actor=null): void
@@ -47,12 +51,16 @@ final class OfficerBookingController
         $editable = in_array($row['workflow_status'], BookingApprovalService::EDITABLE, true);
         $canEdit = $editable && $this->editService !== null;
         $formData = RequesterA4Presenter::formData($row);
+        $section3 = A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_officer_result');
+        if ($section3 === []) $section3 = A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_draft');
+        if ($section3 === []) $section3 = A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_decision');
+        $formData = array_replace($formData, $section3);
         View::render('form-preview', [
             'formData'=>$formData, 'documentMode'=>!$canEdit, 'officerEditMode'=>$canEdit,
             'showForward'=>$editable,
             'sharedRow'=>$row,
             'forwardEnabled'=>$canEdit && BookingRuntimeFeature::officerReadEnabled(),
-            'formPermissions'=>['requestFields'=>$canEdit,'vehicleFields'=>$canEdit,'section3'=>false],
+            'formPermissions'=>['requestFields'=>$canEdit,'vehicleFields'=>$canEdit,'section3'=>$canEdit],
             'documentBack'=>'/officer/booking-requests', 'officerRequestMeta'=>self::metadata($row),
             'csrfToken'=>Csrf::token(), 'bookingId'=>(int)$row['id'], 'bookingVersion'=>(int)$row['version'],
         ]);
@@ -67,7 +75,7 @@ final class OfficerBookingController
             'submitted_at'=>$row['submitted_at'], 'status'=>$status,
             'information_incomplete'=>\App\Modules\Booking\BookingRequestCompleteness::missing($row) !== [],
             'schedule_reserved'=>\App\Modules\Booking\BookingRequestCompleteness::hasSchedule($row)
-                && in_array($status, ['submitted','under_review','pending_approval','awaiting_assignment','assigned'], true),
+                && in_array($status, ['submitted','under_review','awaiting_assignment','assigned'], true),
             'requested_start_at'=>$row['requested_start_at'] ?? null, 'requested_end_at'=>$row['requested_end_at'] ?? null,
             'destination'=>$row['destination'] ?? '',
         ];
@@ -96,7 +104,7 @@ final class OfficerBookingController
         if (!Csrf::valid($_POST['_token'] ?? null)) {
             $this->json(419,['error'=>'CSRF_INVALID']); return;
         }
-        if ($this->deleteService===null) {
+        if ($this->allStatusDeleteService===null && $this->deleteService===null) {
             $this->json(503,['error'=>'OFFICER_DELETE_GATE_CLOSED','message'=>'ระบบยังไม่เปิดให้ลบคำร้อง']); return;
         }
         $id=filter_var($_POST['booking_id'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -105,12 +113,16 @@ final class OfficerBookingController
             $this->json(422,['error'=>'BOOKING_VERSION_INVALID','message'=>'ข้อมูลคำร้องไม่ถูกต้อง']); return;
         }
         try {
-            $this->deleteService->delete($actor,$id,$version);
-            $this->json(200,['status'=>'deleted']);
+            if ($this->allStatusDeleteService!==null) $result=$this->allStatusDeleteService->deleteAny($actor,$id,$version);
+            else {$this->deleteService->delete($actor,$id,$version);$result='deleted';}
+            $this->json(200,['status'=>$result,'message'=>'ลบคำร้องแล้ว']);
         } catch (AuthorizationException) {
             $this->json(403,['error'=>'FORBIDDEN']);
-        } catch (\DomainException) {
-            $this->json(409,['error'=>'BOOKING_DELETE_CONFLICT','message'=>'คำร้องเปลี่ยนสถานะหรือมีการจัดรถแล้ว กรุณาโหลดรายการใหม่']);
+        } catch (\DomainException $error) {
+            $message=$error->getMessage()==='BOOKING_DELETE_ASSIGNMENT_IN_PROGRESS'
+                ? 'คำร้องนี้มีการเดินทางที่เริ่มแล้วหรือคนขับรับทราบ จึงยังลบไม่ได้'
+                : 'คำร้องเปลี่ยนสถานะหรือมีการจัดรถแล้ว กรุณาโหลดรายการใหม่';
+            $this->json(409,['error'=>$error->getMessage(),'message'=>$message]);
         } catch (\Throwable) {
             $this->json(500,['error'=>'BOOKING_DELETE_UNAVAILABLE','message'=>'ลบคำร้องไม่สำเร็จ กรุณาตรวจรายการก่อนลองใหม่']);
         }

@@ -60,19 +60,17 @@ verify(!conflicts($existing, $candidate), 'same resource touching boundary requi
 // Decision table specifies the confirmed state graph; guards remain service responsibilities.
 $graph = [
     'draft' => ['submitted'], 'submitted' => ['under_review'],
-    'under_review' => ['pending_approval'],
-    'pending_approval' => ['awaiting_assignment','awaiting_rejection_notice'],
+    'under_review' => ['awaiting_assignment','closed_rejected'],
     'awaiting_assignment' => ['assigned','cancelled'],
-    'awaiting_rejection_notice' => ['closed_rejected'],
     'assigned' => ['completed','cancelled'], 'completed' => [], 'closed_rejected' => [], 'cancelled' => [],
 ];
-verify(count($graph) === 10, 'nine original states plus post-approval cancellation');
-verify($graph['awaiting_rejection_notice'] === ['closed_rejected'], 'rejection only reaches officer closure');
+verify(count($graph) === 8, 'workflow contains no waiting-for-signature stage');
+verify($graph['under_review'] === ['awaiting_assignment','closed_rejected'], 'officer approval or rejection reaches a final result directly');
 verify($graph['completed'] === [] && $graph['closed_rejected'] === [] && $graph['cancelled'] === [], 'terminal states');
 foreach ($graph as $from => $targets) foreach ($targets as $to) {
     verify(array_key_exists($to, $graph) && $from !== $to, 'valid non-self target');
 }
-foreach (['awaiting_assignment','awaiting_rejection_notice','assigned','completed','closed_rejected','cancelled'] as $state) {
+foreach (['awaiting_assignment','assigned','completed','closed_rejected','cancelled'] as $state) {
     verify(!in_array('draft',$graph[$state],true) && !in_array('submitted',$graph[$state],true), 'no return to requester after decision');
 }
 $root = dirname(__DIR__);
@@ -168,7 +166,7 @@ function oneActivePerBooking(array $rows): bool {
 verify(!oneActivePerBooking([['booking'=>1,'status'=>'active'],['booking'=>1,'status'=>'active']]), 'reject two active rows for same booking');
 verify(oneActivePerBooking([['booking'=>1,'status'=>'active'],['booking'=>2,'status'=>'active']]), 'distinct bookings have independent active keys');
 verify(oneActivePerBooking([['booking'=>1,'status'=>'cancelled'],['booking'=>1,'status'=>'cancelled'],['booking'=>1,'status'=>'completed'],['booking'=>1,'status'=>'active']]), 'multiple history revisions and single active');
-verify(!in_array('cancelled',$graph['pending_approval'],true) && !in_array('cancelled',$graph['draft'],true), 'no unconfirmed pre-approval cancellation');
+verify(!in_array('cancelled',$graph['under_review'],true) && !in_array('cancelled',$graph['draft'],true), 'no unconfirmed pre-approval cancellation');
 
 // Read the actual documented RBAC matrix so permission changes cannot silently drift.
 function matrixRow(string $doc, string $label): array {

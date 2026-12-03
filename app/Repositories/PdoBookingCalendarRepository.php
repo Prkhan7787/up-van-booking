@@ -12,7 +12,7 @@ use PDO;
 /** Reads workflow display and availability intervals separately; excludes requester identity and trip details. */
 final class PdoBookingCalendarRepository implements BookingCalendarRepository
 {
-    private const PENDING="('submitted','under_review','pending_approval')";
+    private const PENDING="('submitted','under_review')";
     private readonly string $activeRequest;
 
     public function __construct(private readonly PDO $db)
@@ -29,7 +29,7 @@ final class PdoBookingCalendarRepository implements BookingCalendarRepository
     {
         $pending=$this->intervals('SELECT requested_start_at AS start_at, requested_end_at AS end_at FROM booking_requests WHERE workflow_status IN '.self::PENDING.$this->activeRequest.' AND requested_start_at<:month_end AND requested_end_at>:month_start ORDER BY requested_start_at LIMIT 5001',$startUtc,$endUtc);
         $confirmed=$this->intervals("SELECT starts_at AS start_at, ends_at AS end_at FROM vehicle_assignments WHERE status='active' AND starts_at<:month_end AND ends_at>:month_start ORDER BY starts_at LIMIT 5001",$startUtc,$endUtc);
-        $requests=$this->intervals("SELECT id AS booking_id, requested_start_at AS start_at, requested_end_at AS end_at, workflow_status FROM booking_requests WHERE workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned','completed','awaiting_rejection_notice','closed_rejected'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at>requested_start_at AND requested_start_at<:month_end AND requested_end_at>:month_start ORDER BY requested_start_at,id LIMIT 5001",$startUtc,$endUtc);
+        $requests=$this->intervals("SELECT id AS booking_id, requested_start_at AS start_at, requested_end_at AS end_at, workflow_status FROM booking_requests WHERE workflow_status IN ('submitted','under_review','awaiting_assignment','assigned','completed','closed_rejected'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at>requested_start_at AND requested_start_at<:month_end AND requested_end_at>:month_start ORDER BY requested_start_at,id LIMIT 5001",$startUtc,$endUtc);
         return ['requests'=>$requests,'pending'=>$pending,'confirmed'=>$confirmed];
     }
     private function intervals(string $sql,string $startUtc,string $endUtc): array

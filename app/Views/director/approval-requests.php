@@ -3,11 +3,11 @@ declare(strict_types=1);
 use App\Modules\Booking\OfficerBookingDisplay;
 ?>
 <section class="rounded-2xl border border-up-200 bg-white p-3 sm:p-7">
-    <h1 class="text-2xl font-black">ติดตามการลงนาม</h1>
+    <h1 class="text-2xl font-black">เอกสารคำร้อง</h1>
     <?php if ($rows === []): ?>
-        <p class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">ยังไม่มีติดตามการลงนาม</p>
+        <p class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">ยังไม่มีเอกสารคำร้อง</p>
     <?php else: ?>
-        <div class="mt-6 overflow-x-auto rounded-xl border border-slate-200" role="region" aria-label="รายการติดตามการลงนาม" tabindex="0">
+        <div class="mt-6 overflow-x-auto rounded-xl border border-slate-200" role="region" aria-label="รายการเอกสารคำร้อง" tabindex="0">
             <table class="w-full min-w-[610px] border-collapse text-left text-sm">
                 <thead class="bg-up-50 text-slate-800"><tr>
                     <th scope="col" class="p-3">สถานะคำร้อง</th>

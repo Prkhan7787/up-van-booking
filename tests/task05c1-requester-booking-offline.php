@@ -13,17 +13,23 @@ $checks=0;
 function c(bool $yes,string $message):void {global $checks;if(!$yes){fwrite(STDERR,'FAIL: '.$message.PHP_EOL);throw new RuntimeException($message);}$checks++;}
 function denied(callable $run,string $class):bool {try{$run();}catch(Throwable $e){return $e instanceof $class;}return false;}
 final class DraftMemory implements RequesterDraftRepository {
-    public array $rows=[],$history=[],$audits=[]; public bool $failAudit=false;
+    public array $rows=[],$history=[],$audits=[]; public bool $failAudit=false,$assigned=false;
     public function transaction(callable $operation):mixed {$snapshot=[$this->rows,$this->history,$this->audits];try{return $operation();}catch(Throwable $e){[$this->rows,$this->history,$this->audits]=$snapshot;throw $e;}}
     public function listOwn(int $ownerId,int $limit,int $offset):array {return array_slice(array_values(array_filter($this->rows,static fn($r)=>(int)$r['requester_id']===$ownerId)),$offset,$limit);}
     public function listAll(int $limit,int $offset):array {return array_slice(array_values($this->rows),$offset,$limit);}
     public function find(int $id):?array {return $this->rows[$id]??null;}
     public function findOwned(int $id,int $ownerId):?array {$row=$this->find($id);return $row!==null && (int)$row['requester_id']===$ownerId ? $row : null;}
     public function lock(int $id):?array {return $this->find($id);}
+    public function lockOwned(int $id,int $ownerId):?array {$row=$this->find($id);return $row!==null && (int)$row['requester_id']===$ownerId && empty($row['deleted_at']) ? $row : null;}
     public function insert(int $ownerId,array $fields):int {$id=count($this->rows)+1;$this->rows[$id]=['id'=>$id,'requester_id'=>$ownerId,'workflow_status'=>'draft','version'=>1]+$fields;return $id;}
     public function update(int $id,int $ownerId,int $expectedVersion,array $fields):bool {if(!isset($this->rows[$id]) || (int)$this->rows[$id]['requester_id']!==$ownerId || $this->rows[$id]['version']!==$expectedVersion || $this->rows[$id]['workflow_status']!=='draft')return false;$this->rows[$id]=array_replace($this->rows[$id],$fields);$this->rows[$id]['version']++;return true;}
+    public function hasBlockingBookingAssignment(int $id):bool {return $this->assigned;}
+    public function hasAnyBookingAssignment(int $id):bool {return $this->assigned;}
+    public function eligibleSubmittedDeletionIds(int $ownerId,array $ids):array {return [];}
+    public function softDeleteDraft(int $id,int $ownerId,int $expectedVersion):bool {if(!isset($this->rows[$id])||(int)$this->rows[$id]['requester_id']!==$ownerId||$this->rows[$id]['workflow_status']!=='draft'||$this->rows[$id]['version']!==$expectedVersion||!empty($this->rows[$id]['deleted_at']))return false;$this->rows[$id]['deleted_at']='synthetic-time';$this->rows[$id]['deleted_by']=$ownerId;$this->rows[$id]['deletion_reason']=App\Database\BookingSoftDelete::REQUESTER_DRAFT_REASON;$this->rows[$id]['version']++;return true;}
+    public function softDeleteSubmitted(int $id,int $ownerId,int $expectedVersion):bool {return false;}
     public function appendDraftHistory(int $id,int $actorId,int $version):void {$this->history[]=[$id,$actorId,$version];}
-    public function auditDraft(string $action,int $id,int $actorId,int $version):void {if($this->failAudit)throw new RuntimeException('synthetic audit failure');$this->audits[]=[$action,$id,$actorId,$version];}
+    public function auditDraft(string $action,int $id,int $actorId,int $version,array $metadata=[]):void {if($this->failAudit)throw new RuntimeException('synthetic audit failure');$entry=[$action,$id,$actorId,$version];if($metadata!==[])$entry[]=$metadata;$this->audits[]=$entry;}
 }
 $repo=new DraftMemory();$service=new RequesterDraftService($repo);
 $owner=new AuthenticatedPrincipal(10,1,['requester']);$other=new AuthenticatedPrincipal(11,1,['requester']);$admin=new AuthenticatedPrincipal(12,1,['admin']);

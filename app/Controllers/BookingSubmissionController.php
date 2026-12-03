@@ -42,8 +42,25 @@ final class BookingSubmissionController
                 'actual_return_year','actual_return_time','document_number_prefix','request_number_suffix'] as $protected) {
                 unset($request[$protected]);
             }
-            if (!is_string($request['requester_name'] ?? null) || trim($request['requester_name']) === '') {
-                throw new \InvalidArgumentException('REQUESTER_NAME_REQUIRED');
+            $requiredLabels = [
+                'requester_name'=>'ชื่อผู้ขอใช้รถ', 'requester_phone'=>'เบอร์โทรศัพท์ผู้ขอ',
+                'purpose'=>'วัตถุประสงค์', 'destination'=>'สถานที่เดินทาง', 'passenger_count'=>'จำนวนผู้เดินทาง',
+                'travel_type'=>'ประเภทการเดินทาง', 'expense_source'=>'แหล่งค่าใช้จ่าย',
+                'departure_date'=>'วันที่ออกเดินทาง', 'departure_time'=>'เวลาออกเดินทาง',
+                'return_date'=>'วันที่กลับ', 'return_time'=>'เวลากลับ',
+            ];
+            $fieldErrors = [];
+            foreach ($requiredLabels as $field=>$label) {
+                $value = $request[$field] ?? null;
+                if (!is_string($value) || trim($value) === '') $fieldErrors[$field] = 'กรุณากรอก' . $label;
+            }
+            $vehicleId = $request['vehicle_id'] ?? null;
+            if (!is_string($vehicleId) || !preg_match('/^[1-9]\d{0,9}$/D', $vehicleId)) {
+                $fieldErrors['vehicle_id'] = 'กรุณากลับไปเลือกคันรถจากหน้าปฏิทิน';
+            }
+            if ($fieldErrors !== []) {
+                $this->json(422,['error'=>'BOOKING_FIELDS_REQUIRED','message'=>'กรุณาแก้ข้อมูลในช่องที่ระบุ','field_errors'=>$fieldErrors]);
+                return;
             }
             $input=BookingSubmissionInput::fromA4($request, ($this->clock)());
             $result=$this->service->submit($actor,$input);
@@ -53,13 +70,26 @@ final class BookingSubmissionController
             unset($_SESSION['booking_submission_keys'][$key]);
             $this->json(201,$result);
         }catch(AuthorizationException){$this->json(403,['error'=>'FORBIDDEN']);}
-        catch(\InvalidArgumentException $error){$this->json(422,['error'=>$error->getMessage(),'message'=>'กรุณาตรวจข้อมูลรถ วันเวลา และข้อมูลคำขอให้ครบถ้วน']);}
-        catch(\DomainException $error){$message=match($error->getMessage()){
-            'BOOKING_VEHICLE_UNAVAILABLE'=>'รถที่เลือกไม่พร้อมใช้งาน กรุณาเลือกข้อมูลใหม่',
-            'BOOKING_VEHICLE_CAPACITY'=>'จำนวนผู้เดินทางเกินความจุของรถที่เลือก',
-            'BOOKING_WINDOW_CONFLICT'=>'ช่วงวันเวลาไม่ว่างแล้ว กรุณาเลือกช่วงเวลาใหม่',
-            default=>'ไม่สามารถส่งคำร้องได้ กรุณาตรวจข้อมูลแล้วลองอีกครั้ง',
-        };$this->json(409,['error'=>$error->getMessage(),'message'=>$message]);}
+        catch(\InvalidArgumentException $error){
+            $code=$error->getMessage();
+            [$message,$fieldErrors]=match($code){
+                'BOOKING_WINDOW_INVALID'=>['วันเวลาออกเดินทางต้องอยู่ในอนาคต และวันเวลากลับต้องอยู่หลังเวลาออกเดินทาง',['departure_date'=>'วันและเวลาออกเดินทางต้องอยู่ในอนาคต','departure_time'=>'ตรวจสอบเวลาออกเดินทาง','return_date'=>'วันและเวลากลับต้องอยู่หลังเวลาออกเดินทาง','return_time'=>'ตรวจสอบเวลากลับ']],
+                'BOOKING_DATE_INVALID'=>['รูปแบบวันที่หรือเวลาไม่ถูกต้อง กรุณาตรวจช่องวันและเวลา',['departure_date'=>'ตรวจสอบรูปแบบวันที่','departure_time'=>'กรอกเวลาแบบ ชั่วโมง:นาที','return_date'=>'ตรวจสอบรูปแบบวันที่','return_time'=>'กรอกเวลาแบบ ชั่วโมง:นาที']],
+                'BOOKING_COUNT_INVALID'=>['จำนวนผู้เดินทางต้องเป็นตัวเลขตั้งแต่ 1 คนขึ้นไป',['passenger_count'=>'กรอกจำนวนผู้เดินทางเป็นตัวเลขตั้งแต่ 1 คนขึ้นไป']],
+                'BOOKING_CHOICE_REQUIRED'=>['กรุณาเลือกประเภทการเดินทางและแหล่งค่าใช้จ่าย',['travel_type'=>'เลือกประเภทการเดินทาง','expense_source'=>'เลือกแหล่งค่าใช้จ่าย']],
+                'BOOKING_VEHICLE_REQUIRED'=>['กรุณาเลือกคันรถจากหน้าปฏิทิน',['vehicle_id'=>'กลับไปเลือกคันรถจากหน้าปฏิทิน']],
+                'BOOKING_PICKUP_DATE_INVALID'=>['วันเวลารับหรือส่งไม่ถูกต้อง กรุณาตรวจส่วนรายละเอียดการเดินทาง',['pickup_day'=>'ตรวจสอบวันรับ','pickup_month'=>'ตรวจสอบเดือนรับ','pickup_year'=>'ตรวจสอบปีรับ','pickup_time'=>'ตรวจสอบเวลารับ','dropoff_day'=>'ตรวจสอบวันส่ง','dropoff_month'=>'ตรวจสอบเดือนส่ง','dropoff_year'=>'ตรวจสอบปีส่ง','dropoff_time'=>'ตรวจสอบเวลาส่ง']],
+                'BOOKING_PICKUP_WINDOW_INVALID'=>['วันเวลาส่งต้องอยู่หลังวันเวลารับ',['dropoff_day'=>'วันเวลาส่งต้องอยู่หลังวันเวลารับ','dropoff_time'=>'ตรวจสอบเวลาส่ง']],
+                default=>['ข้อมูลบางช่องไม่ถูกต้องหรือยาวเกินกำหนด กรุณาตรวจแบบฟอร์ม',[]],
+            };
+            $this->json(422,['error'=>$code,'message'=>$message,'field_errors'=>$fieldErrors]);
+        }
+        catch(\DomainException $error){[$message,$fieldErrors]=match($error->getMessage()){
+            'BOOKING_VEHICLE_UNAVAILABLE'=>['รถที่เลือกไม่พร้อมใช้งาน กรุณากลับไปเลือกคันรถใหม่',['vehicle_id'=>'รถคันนี้ไม่พร้อมใช้งาน']],
+            'BOOKING_VEHICLE_CAPACITY'=>['จำนวนผู้เดินทางเกินความจุของรถที่เลือก',['passenger_count'=>'ลดจำนวนผู้เดินทางหรือเลือกรถที่รองรับได้']],
+            'BOOKING_WINDOW_CONFLICT'=>['ช่วงวันเวลาไม่ว่างแล้ว กรุณาเลือกวันหรือเวลาใหม่',['departure_date'=>'ช่วงเวลานี้มีคำร้องแล้ว','departure_time'=>'เลือกเวลาออกเดินทางใหม่','return_date'=>'ตรวจสอบวันกลับ','return_time'=>'เลือกเวลากลับใหม่']],
+            default=>['ไม่สามารถส่งคำร้องได้ กรุณาตรวจข้อมูลแล้วลองอีกครั้ง',[]],
+        };$this->json(409,['error'=>$error->getMessage(),'message'=>$message,'field_errors'=>$fieldErrors]);}
         catch(\Throwable){$this->json(500,['error'=>'SUBMISSION_UNAVAILABLE','message'=>'ระบบยังไม่สามารถรับคำร้องได้ในขณะนี้']);}
     }
     private function json(int $status,array $body): void {http_response_code($status);echo json_encode($body,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);}

@@ -33,7 +33,7 @@ adjacent windows. The administrator-reported successful run completed **103 name
 
 Each workflow checks draft creation by requester; valid passenger persistence;
 passenger NOT NULL/actor FK/positive count checks; submission by requester;
-under_review and pending_approval by officer; officer review/proposal values;
+under_review by officer; direct officer approval/rejection outcomes;
 decision actor, authority, outcome, reason, and return-to-officer timestamp;
 officer notification matching the decision; and exact status history with actor/version
 and audit metadata for every transition. Rejected paths end at closed_rejected with

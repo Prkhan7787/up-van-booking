@@ -20,7 +20,7 @@ if ($mode==='document') {
 }
 $rows=[];
 if (in_array($mode,['officer-filled','officer-delete-enabled','officer-after-delete','officer-recall-enabled','officer-after-recall'],true)) {
-    foreach (['submitted','under_review','pending_approval','awaiting_assignment','closed_rejected'] as $index=>$status) {
+    foreach (['submitted','under_review','awaiting_assignment','assigned','closed_rejected'] as $index=>$status) {
         $rows[]=['id'=>$index+1,'version'=>2,'workflow_status'=>$status,'information_incomplete'=>$index===0,
             'request_number'=>'UPV-SYSTEM-FIXTURE','requester_name'=>'ผู้ขอทดสอบ',
             'submitted_at'=>'2026-11-18 03:45:00','destination'=>$index===0?'':'ปลายทางทดสอบ'];

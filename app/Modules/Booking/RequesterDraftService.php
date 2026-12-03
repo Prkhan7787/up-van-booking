@@ -53,4 +53,63 @@ final class RequesterDraftService
             $this->repo->auditDraft('booking.draft.updated',$id,$actor->userId,$version+1);
         });
     }
+
+    public function deleteOwnDraft(AuthenticatedPrincipal $actor,int $id,int $version): void
+    {
+        if ($id<1 || $version<1) throw new \InvalidArgumentException('BOOKING_ID_INVALID');
+        if (!(new AuthorizationPolicy())->allows($actor->roles,'booking.draft.delete_own')) throw new AuthorizationException();
+        $this->repo->transaction(function()use($actor,$id,$version):void {
+            $row=$this->repo->lockOwned($id,$actor->userId);
+            if ($row===null) throw new AuthorizationException();
+            $state=new BookingState((int)$row['id'],(int)$row['requester_id'],(string)$row['workflow_status'],(int)$row['version']);
+            if ($state->ownerId!==$actor->userId) throw new AuthorizationException();
+            if ($state->status!=='draft' || $state->version!==$version || $version>=4294967295
+                || $this->repo->hasBlockingBookingAssignment($id)
+                || !$this->repo->softDeleteDraft($id,$actor->userId,$version)) {
+                throw new \DomainException('BOOKING_DRAFT_DELETE_CONFLICT');
+            }
+            $this->repo->auditDraft('booking.requester_draft.deleted',$id,$actor->userId,$version+1,[
+                'from_status'=>'draft',
+                'reason'=>\App\Database\BookingSoftDelete::REQUESTER_DRAFT_REASON,
+                'expected_version'=>$version,
+            ]);
+        });
+    }
+
+    public function deleteOwnSubmittedRequest(AuthenticatedPrincipal $actor,int $id,int $version): void
+    {
+        if ($id<1 || $version<1) throw new \InvalidArgumentException('BOOKING_ID_INVALID');
+        if (!(new AuthorizationPolicy())->allows($actor->roles,'booking.submitted.delete_own')) throw new AuthorizationException();
+        $this->repo->transaction(function()use($actor,$id,$version):void {
+            $row=$this->repo->lockOwned($id,$actor->userId);
+            if ($row===null) throw new AuthorizationException();
+            $state=new BookingState((int)$row['id'],(int)$row['requester_id'],(string)$row['workflow_status'],(int)$row['version']);
+            if ($state->ownerId!==$actor->userId) throw new AuthorizationException();
+            if ($state->status!=='submitted' || $state->version!==$version || $version>=4294967295
+                || (int)($row['updated_by']??0)!==$actor->userId
+                || $this->repo->hasAnyBookingAssignment($id)
+                || !$this->repo->softDeleteSubmitted($id,$actor->userId,$version)) {
+                throw new \DomainException('BOOKING_SUBMITTED_DELETE_CONFLICT');
+            }
+            $this->repo->auditDraft('booking.requester_submitted.deleted',$id,$actor->userId,$version+1,[
+                'from_status'=>'submitted',
+                'reason'=>\App\Database\BookingSoftDelete::REQUESTER_SUBMITTED_REASON,
+                'expected_version'=>$version,
+            ]);
+        });
+    }
+
+    /** Resolve per-row UI eligibility; deletion rechecks these guards under its own lock. */
+    public function eligibleOwnSubmittedDeletionIds(AuthenticatedPrincipal $actor,array $rows): array
+    {
+        if (!(new AuthorizationPolicy())->allows($actor->roles,'booking.submitted.delete_own')) return [];
+        $ids=[];
+        foreach ($rows as $row) {
+            if (!is_array($row) || ($row['workflow_status']??null)!=='submitted') continue;
+            $id=filter_var($row['id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>2147483647]]);
+            if (is_int($id)) $ids[]=$id;
+        }
+        if ($ids===[]) return [];
+        return $this->repo->transaction(fn():array=>$this->repo->eligibleSubmittedDeletionIds($actor->userId,$ids));
+    }
 }

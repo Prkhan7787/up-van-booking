@@ -218,6 +218,32 @@ final class ConnectionFactory
 
     public static function evaluateAuthRuntimeGrants(array $grants, bool $partialRevokes, bool $rolesResolved, bool $fuelEnabled=false): array
     {
+        // Native request SAPIs discard these statics at request shutdown (including
+        // reused FastCGI workers). CLI and unknown/long-running worker SAPIs bypass
+        // memoization. Never cache PDO handles, identity/schema probes or SQL reads.
+        static $lastInput = null;
+        static $lastResult = null;
+        $cacheable = in_array(PHP_SAPI, ['cgi-fcgi', 'fpm-fcgi', 'apache2handler', 'cli-server'], true)
+            && array_all($grants, static fn(mixed $grant): bool => is_string($grant));
+        // Preserve exact inputs, including ordering and grantees; no lossy hash or
+        // normalization. Non-string records still reach the fail-closed evaluator.
+        $input = $cacheable ? serialize([$grants, $partialRevokes, $rolesResolved, $fuelEnabled]) : null;
+        if ($cacheable && $lastInput === $input && $lastResult !== null) {
+            return $lastResult;
+        }
+        $result = self::evaluateAuthRuntimeGrantsUncached($grants, $partialRevokes, $rolesResolved, $fuelEnabled);
+        // Store only a completed evaluation; exceptions cannot become a cached PASS.
+        // A single entry bounds retention. Callers still enforce status and profile
+        // and independently evaluate each module's minimum required privileges.
+        if ($cacheable) {
+            $lastInput = $input;
+            $lastResult = $result;
+        }
+        return $result;
+    }
+
+    private static function evaluateAuthRuntimeGrantsUncached(array $grants, bool $partialRevokes, bool $rolesResolved, bool $fuelEnabled): array
+    {
         $profiles=[
             'auth'=>AuthRuntimeGrantPlan::rules(),
             'admin_users'=>AdminUserGrantPlan::rules(),
@@ -265,6 +291,28 @@ final class ConnectionFactory
                 $profiles['driver_'.$name],
                 AdminUserGrantPlan::driverCreationRules(),
             );
+        }
+        // The separately approved requester-delete grant is an exact, column-only
+        // allowance on top of an otherwise complete reviewed account profile.
+        $reviewedProfiles=$profiles;
+        $submittedDeleteAllowance=RequesterSubmittedDeletionGrantPlan::runtimeAllowance();
+        foreach($reviewedProfiles as $name=>$base) {
+            $profiles[$name.'_requester_submitted_delete']=BookingCapabilityGrantGuard::merge(
+                $base,
+                $submittedDeleteAllowance,
+            );
+        }
+        // The separately gated all-status feature is reviewed only as an additive
+        // extension of this complete test-site profile. Do not compose it onto
+        // unrelated/minimal profiles or multiply the grant verifier's search space.
+        $allStatusBaseName='driver_admin_provisioning_vehicles_booking_read_province_fuel_intake_approval_delivery_requester_submitted_delete';
+        if(isset($profiles[$allStatusBaseName])) {
+            $allStatusProfileName=$allStatusBaseName.'_all_status_delete';
+            $allStatusProfile=[$allStatusProfileName=>BookingCapabilityGrantGuard::merge(
+                $profiles[$allStatusBaseName],
+                BookingRequestDeletionGrantPlan::runtimeAllowance(),
+            )];
+            $profiles=$allStatusProfile+$profiles;
         }
         return GrantVerifier::evaluateProfiles($grants,MigrationTarget::TEST,$profiles,$partialRevokes,$rolesResolved);
     }

@@ -80,11 +80,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/php.ps1 tests/databa
 ## ทดสอบบน localhost โดยไม่ใช้ IIS
 
 ```powershell
-php tests/smoke.php
-php -S 127.0.0.1:8088 -t public
+Set-Location 'C:\จองรถตู้\up-van-booking'
+& '.\.runtime\php84\php.exe' -n -d extension_dir=.runtime/php84/ext -d extension=pdo_mysql -d extension=mbstring -d extension=openssl scripts/start-local-server.php
 ```
 
 เปิด http://127.0.0.1:8088/ ใช้ built-in server สำหรับพัฒนาเท่านั้น ไม่ใช่ production และไม่ได้จำลอง IIS request filtering
+
+คำสั่งนี้ตรวจ identity/grants ของ `up_van_booking_test` ก่อนเปิด 8088 และตั้ง gates เดิมพร้อมการลบทุกสถานะเฉพาะ child process โดยไม่แก้ `.env` หรือ `php.ini`. เพิ่ม `--check` เพื่อตรวจโดยไม่เปิด server; เพิ่ม `--rollback` เพื่อเปิดด้วย gates เดิมและปิดเฉพาะการลบทุกสถานะ ต้องหยุดโปรเซส 8088 ที่ตรวจสอบแล้วก่อนเปิดใหม่ คำสั่งไม่หยุดโปรเซสอื่นให้อัตโนมัติ
 
 ## Security conventions
 

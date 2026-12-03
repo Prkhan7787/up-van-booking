@@ -81,8 +81,10 @@ input:checked::after, .circle.checked::after { content: ''; position: absolute; 
 .signature-date { justify-content: center; gap: 1mm; }
 .signature-date .year { flex-basis: 10mm; }
 .approval-section { min-height: 80.7mm; padding: .6mm 2mm 0; }
+.officer-result-note { margin: 0 0 1mm; color: #4c1d95; font-size: 7pt; line-height: 1.2; }
 .decision-line { display: flex; gap: 3.7mm; align-items: baseline; min-height: 8.5mm; white-space: nowrap; }
-.decision-line .circle { align-self: center; width: 7.6mm; }
+.decision-line > label { position: relative; display: inline-block; padding-left: 11.3mm; }
+.decision-line .circle { position: absolute; left: 0; top: 50%; margin-top: -2.15mm; width: 7.6mm; }
 .decision-line .document-output { margin-left: -3.7mm; }
 .reason-continuation { margin-left: 12mm; }
 .approval-signature { margin: 14mm 3mm 0 22mm; }
@@ -159,7 +161,7 @@ input:checked::after, .circle.checked::after { content: ''; position: absolute; 
 @page { size: A4 portrait; margin: 0; }
 @media print {
     body { background: #fff; }
-    .preview-tools, .prototype-notice, .print-warning, .booking-submit-tools, .officer-request-meta, .decision-diagnostic { display: none !important; }
+    .preview-tools, .prototype-notice, .print-warning, .booking-submit-tools, .officer-request-meta, .signature-record, .decision-diagnostic { display: none !important; }
     .paper-viewport { padding: 0; overflow: visible; }
     .paper { margin: 0; box-shadow: none; width: 210mm; min-height: 297mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .field input, .field textarea { display: none; }
@@ -179,8 +181,11 @@ input:checked::after, .circle.checked::after { content: ''; position: absolute; 
     #booking-forward [aria-invalid="true"] { outline: 2px solid #b42318; outline-offset: -1px; }
 }
 
-.signature-record { color:#402266; border-top:1px solid #cdbedf; font-size:10pt; }
-.signature-record p { margin:0; }
+.signature-record { width:min(210mm,calc(100% - 24px)); margin:0 auto 14px; padding:12px 16px; border:1px solid #ddd6fe; border-radius:12px; background:#fff; color:#334155; font:14px/1.5 Tahoma,sans-serif; }
+.signature-record h2 { margin:0 0 6px; color:#4c1d95; font:700 15px/1.4 Tahoma,sans-serif; }
+.signature-record h2 span { color:#475569; font-weight:400; }
+.signature-record strong { color:#4c1d95; }
+.signature-record p { margin:4px 0 0; }
 .pdf-copy { width:210mm; box-shadow:none; margin:0; }
 .pdf-copy .field input,.pdf-copy .field textarea { display:none; }
 .pdf-copy .field .print-value { display:inline; }

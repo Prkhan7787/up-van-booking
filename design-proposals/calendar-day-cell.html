@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เซลล์วันปฏิทิน (ต้นแบบ)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 p-6">
+<h2 class="text-lg font-bold text-up mb-4">ตัวอย่างเซลล์วันในปฏิทิน (มือถือแตะง่ายขึ้น)</h2>
+<div class="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-xs font-bold text-slate-600">
+  <div>อา</div><div>จ</div><div>อ</div><div>พ</div><div>พฤ</div><div>ศ</div><div>ส</div>
+</div>
+<div class="grid grid-cols-7 gap-1 sm:gap-1.5 mt-2">
+  <!-- วันผ่านมา (ไม่เลือกได้) -->
+  <a href="#" class="flex min-h-[88px] sm:min-h-[100px] min-w-0 flex-col rounded-xl border border-slate-300 bg-slate-300 p-1 text-left text-slate-600 cursor-not-allowed" aria-disabled="true" aria-label="วันที่ 1 มกราคม · วันที่ผ่านมาแล้ว ไม่สามารถเลือกจองได้">
+    <span class="text-xs leading-4 sm:text-sm font-medium opacity-50">1</span>
+  </a>
+  <!-- วันปกติ -->
+  <a href="#" class="flex min-h-[88px] sm:min-h-[100px] min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-1 text-left text-slate-700 hover:border-up-300 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-up" aria-label="วันที่ 15 มกราคม">
+    <span class="text-xs leading-4 sm:text-sm font-medium">15</span>
+    <span class="mt-1 flex items-start gap-1 text-xs leading-4" style="overflow-wrap:anywhere">
+      <span class="mt-0.5 size-2 shrink-0 rounded-full bg-green-100" aria-hidden="true"></span><span>อนุมัติแล้ว</span>
+    </span>
+  </a>
+  <!-- วันนี้ -->
+  <a href="#" class="flex min-h-[88px] sm:min-h-[100px] min-w-0 flex-col rounded-xl border-2 border-amber-500 bg-white p-1 text-left text-slate-700 ring-2 ring-up ring-offset-2" aria-current="date" aria-label="วันนี้ วันที่ 20 มกราคม">
+    <span class="text-xs leading-4 sm:text-sm font-medium">20</span>
+    <span class="mt-1 flex items-start gap-1 text-xs leading-4" style="overflow-wrap:anywhere">
+      <span class="mt-0.5 size-2 shrink-0 rounded-full bg-up-100" aria-hidden="true"></span><span>รออนุมัติ</span>
+    </span>
+  </a>
+  <!-- วันว่าง -->
+  <a href="#" class="flex min-h-[88px] sm:min-h-[100px] min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-1 text-left text-slate-700 hover:border-up-300 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-up" aria-label="วันที่ 25 มกราคม">
+    <span class="text-xs leading-4 sm:text-sm font-medium">25</span>
+  </a>
+  <!-- วันที่เลือกไว้ -->
+  <a href="#" class="flex min-h-[88px] sm:min-h-[100px] min-w-0 flex-col rounded-xl border-2 border-amber-500 bg-amber-50 p-1 text-left text-amber-900" aria-label="วันที่คุณเลือก วันที่ 30 มกราคม">
+    <span class="text-xs leading-4 sm:text-sm font-bold">30</span>
+    <span class="mt-1 flex items-start gap-1 text-xs leading-4 text-amber-800" style="overflow-wrap:anywhere">
+      <span class="mt-0.5 size-2 shrink-0 rounded-full bg-amber-200" aria-hidden="true"></span><span>คุณเลือก</span>
+    </span>
+  </a>
+</div>
+<p class="mt-6 text-xs text-slate-500">ขนาดเซลล์ขั้นต่ำ 88px (มือถือ) / 100px (แท็บเล็ตขึ้นไป) รองรับการแตะบนจอสัมผัสตามแนวทาง WCAG</p>
+<style>
+:root{--color-up:#512d6d}
+.text-up{color:var(--color-up)}
+.focus-visible\:ring-up:focus-visible{--tw-ring-color:var(--color-up)}
+</style>
+</body>
+</html>

@@ -50,7 +50,7 @@ booking_passengers คงไว้เป็นส่วนขยาย optional 
 |---|---|---|
 | ผู้ตรวจและเวลาตรวจ | booking_reviews.reviewed_by / reviewed_at | สร้างเมื่อ submitted → under_review |
 | ผลรับเรื่องและหมายเหตุ | receipt_result / review_notes | เสนอ received → ready_for_approval; หมายถึงรับตรวจ/พร้อมเสนอ ไม่ใช่ไม่อนุมัติ ขอหน่วยงานยืนยันค่าจริง |
-| เวลาและผู้เสนอ | proposed_at / proposed_by | under_review → pending_approval แยกจากการจัดรถ |
+| ผลที่เจ้าหน้าที่แจ้ง | section3_officer_result / booking_notifications | บันทึกอนุมัติหรือไม่อนุมัติโดยตรง พร้อมแจ้งผู้ขอ; ไม่สร้างขั้นรอลงนาม |
 | ผู้พิจารณา/ฐานะ | approval_decisions.decided_by / authority_kind / authority_reference | director หรือ delegate เป็นฐานะ ไม่ใช่ role ใหม่; role approver อย่างเดียวไม่พอ ต้องตรวจอำนาจ backend |
 | ผล/เหตุผล/เวลาพิจารณา | outcome / reason / decided_at | approved หรือ rejected; rejected ต้องมีเหตุผล |
 | ส่งผลกลับเจ้าหน้าที่ | returned_to_officer_at | เผยแพร่ใน officer queue พร้อมเปลี่ยนสถานะใน transaction เดียว ไม่เท่ากับเจ้าหน้าที่เปิดอ่านหรือแจ้งผู้ขอแล้ว |
@@ -69,31 +69,26 @@ booking_passengers คงไว้เป็นส่วนขยาย optional 
 flowchart TD
     R[Requester: Draft] --> S[Submitted]
     S --> V[Vehicle Officer: Under Review]
-    V --> P[Director / Delegate: Pending Approval]
-    P --> D{ผลพิจารณา ส่งกลับ Vehicle Officer}
-    D -->|อนุมัติ| A[Approved: รอจัดรถ]
-    D -->|ไม่อนุมัติพร้อมเหตุผล| X[Rejected: รอแจ้ง]
+    V --> D{ผลเจ้าหน้าที่}
+    D -->|อนุมัติและแจ้งผู้ขอ| A[อนุมัติแล้ว: รอจัดรถ]
+    D -->|ไม่อนุมัติพร้อมเหตุผลและแจ้งผู้ขอ| Z[ไม่อนุมัติ: สิ้นสุด]
     A --> L{ตรวจรถและคนขับใน transaction}
     L -->|ทับซ้อน| A
     L -->|ไม่ทับซ้อน| Q[Assigned: จัดรถและปฏิทิน]
-    Q --> N[เจ้าหน้าที่แจ้งผู้ขอ]
-    N --> E[Completed: สิ้นสุดและปล่อยทรัพยากร]
-    X --> J[เจ้าหน้าที่แจ้งเหตุผล]
-    J --> Z[Closed Rejected]
+    Q --> E[Completed: สิ้นสุดและปล่อยทรัพยากร]
     A -->|ผู้ขอติดต่อ เจ้าหน้าที่ดำเนินการ| C[Cancelled พร้อมเหตุผล]
     Q -->|ผู้ขอติดต่อ เจ้าหน้าที่ดำเนินการ| C
 ```
 
-ผลพิจารณาอยู่ approval_decisions.outcome แยกจาก workflow_status: ไม่มี decision ใน draft/submitted/under_review/pending_approval; approved สำหรับ awaiting_assignment/assigned/completed/cancelled; rejected สำหรับ awaiting_rejection_notice/closed_rejected ผลอนุมัติยังคง approved แม้ยกเลิกภายหลัง ไม่แก้ decision เป็น rejected
+ผลที่เจ้าหน้าที่แจ้งบันทึกแยกจากลายเซ็นผู้บริหาร; workflow ปัจจุบันไม่มีขั้นรอลงนาม ผลอนุมัติเริ่มการจัดรถ ส่วนผลไม่อนุมัติปิดคำร้องพร้อมเหตุผล
 
 | ชื่อแสดง | workflow_status | transition ถัดไป |
 |---|---|---|
 | Draft | draft | submitted |
 | Submitted | submitted | under_review |
-| Under Review | under_review | pending_approval |
-| Pending Approval | pending_approval | awaiting_assignment หรือ awaiting_rejection_notice |
+| Under Review | under_review | awaiting_assignment หรือ closed_rejected โดยเจ้าหน้าที่ |
 | Approved | awaiting_assignment | assigned หรือ cancelled |
-| Rejected | awaiting_rejection_notice | closed_rejected เท่านั้น |
+| Rejected | closed_rejected | terminal |
 | Assigned | assigned | completed หรือ cancelled |
 | Completed | completed | terminal |
 | Closed Rejected | closed_rejected | terminal |
@@ -104,12 +99,9 @@ flowchart TD
 | ไม่มี → draft | requester; owner/created_by/updated_by จาก actor; history version 1 |
 | draft → submitted | เจ้าของเท่านั้น; ตรวจ required ตามข้อยืนยันใน Task 03; request number และ submitted_at |
 | submitted → under_review | officer ใน scope; บันทึก review actor/time/result received |
-| under_review → pending_approval | officer; review พร้อมเสนอและ proposed_by/at; ไม่มี assignment |
-| pending_approval → awaiting_assignment | approver มีอำนาจที่ตรวจ backend; INSERT approved decision + returned_to_officer_at + officer queue state + history/audit |
-| pending_approval → awaiting_rejection_notice | เช่นเดียวกันแต่ rejected พร้อมเหตุผล; ห้ามจัดรถ |
+| under_review → awaiting_assignment | เจ้าหน้าที่มีสิทธิ์; บันทึกผลอนุมัติพร้อมแจ้งผู้ขอใน transaction เดียว |
+| under_review → closed_rejected | เจ้าหน้าที่มีสิทธิ์; ต้องมีเหตุผลและแจ้งผู้ขอใน transaction เดียว; ห้ามจัดรถ |
 | awaiting_assignment → assigned | officer; decision approved, รถ/คนขับ active, จำนวน/เวลาใช้ได้, ตรวจ overlap ซ้ำภายใต้ locks; INSERT active assignment และปฏิทิน view สะท้อนหลัง commit |
-| assigned → assigned (แจ้งผล ไม่ใช่ state transition) | officer แจ้งหลังจัดรถ/ปฏิทิน; INSERT notification approved; audit และ version; ไม่สร้าง history สถานะปลอม |
-| awaiting_rejection_notice → closed_rejected | officer แจ้งเหตุผลสำเร็จ; INSERT notification rejected + state/history/audit ใน transaction เดียว |
 | assigned → completed | เสนอให้ officer ยืนยันหลังเดินทาง; assignment active → completed พร้อม booking/history/audit ใน transaction เดียว; ไม่มี active ค้าง; วิธีตรวจหลักฐานเวลากลับจริงรอยืนยัน |
 | awaiting_assignment / assigned → cancelled | officer เท่านั้นหลังผู้ขอติดต่อ; บันทึก cancellation_requested_by เป็นเจ้าของ, contacted_at, cancelled_by/at/reason; ยกเลิก active assignment ถ้ามี พร้อม history/audit ห้ามลบคำขอ |
 | assigned → assigned (เปลี่ยนรถ/คนขับ/ช่วงเวลา) | เป็นข้อเสนอรองรับ revision เมื่อกติกาอนุญาต; ยกเลิกแถวเก่าแล้ว insert แถวแทนใน transaction เดียว ตรวจ overlap ใหม่ เก็บ reason/audit |

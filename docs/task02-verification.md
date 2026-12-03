@@ -41,14 +41,15 @@ Candidate ใหม่มี 9 ตาราง + calendar_events view (เดิ
 ## State Transitions ฉบับปรับปรุง
 
 ```text
-draft → submitted → under_review → pending_approval
-pending_approval → awaiting_assignment (decision approved กลับเจ้าหน้าที่)
-pending_approval → awaiting_rejection_notice (decision rejected กลับเจ้าหน้าที่)
+draft → submitted → under_review
+under_review → awaiting_assignment (เจ้าหน้าที่อนุมัติทันที)
+under_review → closed_rejected (เจ้าหน้าที่ไม่อนุมัติทันที)
 awaiting_assignment → assigned (จัดรถ + ปฏิทิน)
 assigned → บันทึกการแจ้ง approved (สถานะคงเดิม) → completed
-awaiting_rejection_notice → แจ้งเหตุผล → closed_rejected
 awaiting_assignment / assigned → cancelled (เจ้าหน้าที่หลังผู้ขอติดต่อเท่านั้น)
 ```
+
+สถานะ pending_approval และ awaiting_rejection_notice ที่อาจพบในข้อมูลย้อนหลังคงไว้อ่านเพื่อความเข้ากันได้เท่านั้น ไม่มี transition ใหม่และไม่แสดงเป็นสถานะปัจจุบันให้ผู้ใช้
 
 completed/closed_rejected/cancelled เป็น terminal ไม่มี rejected กลับให้ requester แก้ ไม่มี requester cancellation endpoint และไม่มี pre-approval cancellation ที่ยังไม่ได้ยืนยัน ผลพิจารณาแยกจากสถานะดำเนินงาน การยกเลิกไม่ลบหรือแก้ approved decision
 

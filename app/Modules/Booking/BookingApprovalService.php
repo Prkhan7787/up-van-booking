@@ -8,53 +8,55 @@ use App\Services\AuthorizationPolicy;
 
 final class BookingApprovalService
 {
-    public const RESULT_STATUSES = ['awaiting_assignment','assigned','completed','awaiting_rejection_notice','closed_rejected'];
+    public const RESULT_STATUSES = ['awaiting_assignment','assigned','completed','closed_rejected'];
     public const EDITABLE = ['submitted', 'under_review'];
-    public const OFFICER_VISIBLE = ['submitted', 'under_review', 'pending_approval', 'awaiting_assignment', 'awaiting_rejection_notice', 'assigned', 'completed', 'closed_rejected', 'cancelled'];
+    public const OFFICER_VISIBLE = ['submitted', 'under_review', 'awaiting_assignment', 'assigned', 'completed', 'closed_rejected', 'cancelled'];
     private const SECTION3 = ['approval_outcome', 'rejection_reason', 'rejection_reason_continued', 'approver_printed_name', 'approver_position', 'decision_day', 'decision_month', 'decision_year'];
 
     /** Authority is provisioned on the server by user ID and never taken from form data. */
     public function __construct(private readonly BookingApprovalRepository $repo, private readonly array $authorities = []) {}
 
-    public function pendingList(AuthenticatedPrincipal $actor, int $page): array
-    {
-        $this->assertCanView($actor);
-        if ($page < 1 || $page > 10000) throw new AuthorizationException();
-        return $this->repo->approvalList(26, ($page - 1) * 25);
-    }
-
-    public function pendingDetail(AuthenticatedPrincipal $actor, int $id): array
-    {
-        $this->assertCanView($actor);
-        $row = $this->repo->officerDetail($id);
-        if (!$row || $row['workflow_status'] !== 'pending_approval') throw new AuthorizationException();
-        return $row;
-    }
-
-    private function assertCanView(AuthenticatedPrincipal $actor): void
-    {
-        // Monitoring uses role permissions independently of external signing.
-        if (!(new AuthorizationPolicy())->allows($actor->roles, 'booking.director_queue.view')) {
-            throw new AuthorizationException();
-        }
-    }
-
-    public function forward(AuthenticatedPrincipal $actor, int $id, int $version, array $post): void
+    /** Save the officer's requester-facing result and finish the workflow decision. */
+    public function submitOfficerResult(AuthenticatedPrincipal $actor, int $id, int $version, array $post): void
     {
         $this->requirePermission($actor, 'booking.officer_request.forward');
-        $this->repo->transaction(function () use ($actor, $id, $version, $post): void {
+        $result = self::section3($post);
+        if (!in_array($result['approval_outcome'], ['approved', 'rejected'], true)) {
+            throw new \InvalidArgumentException('BOOKING_OFFICER_RESULT_REQUIRED');
+        }
+        if ($result['approval_outcome'] === 'rejected'
+            && trim($result['rejection_reason'] . ' ' . $result['rejection_reason_continued']) === '') {
+            throw new \InvalidArgumentException('BOOKING_OFFICER_RESULT_REASON_REQUIRED');
+        }
+
+        $this->repo->transaction(function () use ($actor, $id, $version, $post, $result): void {
             $edit = BookingSubmissionService::editInTransaction($this->repo, $actor, $id, $version, $post, true);
             $row = $this->lockedRow($id, $edit['version'], self::EDITABLE);
+            $snapshot = json_decode($row['a4_request_data'], true, 32, JSON_THROW_ON_ERROR);
+            $priorDraft = A4RequestSnapshot::section3($row['a4_request_data'], 'section3_draft');
+            $priorDecision = A4RequestSnapshot::section3($row['a4_request_data'], 'section3_decision');
+            // This field is not editable by the officer; retain a previously prepared printed name only.
+            $result['approver_printed_name'] = (string)($priorDraft['approver_printed_name'] ?? $priorDecision['approver_printed_name'] ?? '');
+            $snapshot = A4RequestSnapshot::withSection3($row['a4_request_data'], 'section3_officer_result', $result);
             $state = $this->state($row);
             if ($state->status === 'submitted') $state = $this->transition($actor, $state, 'under_review');
-            $this->repo->recordProposal($id, $actor->userId);
-            $snapshot = json_decode($row['a4_request_data'], true, 32, JSON_THROW_ON_ERROR);
             $revision = $state->version + 1;
-            $snapshot['circulation'] = [
-                'revision'=>$revision, 'digest'=>A4RequestSnapshot::documentDigest($row), 'forwarded_by'=>$actor->userId, 'forwarded_at'=>gmdate('c'),
-                'external_reference'=>null, 'executive_evidence'=>null,
+            $digestRow = $row;
+            $digestRow['a4_request_data'] = $snapshot;
+            $digest = A4RequestSnapshot::documentDigest($digestRow);
+            $snapshotData = json_decode($snapshot, true, 32, JSON_THROW_ON_ERROR);
+            $snapshotData['external_delivery'] = [
+                'target'=>'up_dms', 'status'=>'prepared_not_sent',
+                'prepared_at'=>$snapshotData['external_delivery']['prepared_at'] ?? gmdate('c'),
+                'revision'=>$revision, 'digest'=>$digest,
             ];
-            $this->transition($actor, $state, 'pending_approval', self::encodeSnapshot($snapshot));
+            $prepared = self::encodeSnapshot($snapshotData);
+            if (!$this->repo->publishOfficerResult($id, $actor->userId, $result['approval_outcome'])) {
+                throw new \DomainException('BOOKING_OFFICER_RESULT_ALREADY_PUBLISHED');
+            }
+            $finalStatus = $result['approval_outcome'] === 'approved' ? 'awaiting_assignment' : 'closed_rejected';
+            $after = $this->transition($actor, $state, $finalStatus, $prepared);
+            $this->repo->auditOfficerResult($id, $actor->userId, $result['approval_outcome'], $after->version);
         });
     }
 
@@ -69,37 +71,31 @@ final class BookingApprovalService
     {
         $this->requirePermission($actor, 'booking.signature.own');
         $this->repo->transaction(function () use ($actor, $id, $version, $name): void {
-            $row = $this->lockedRow($id, $version, ['pending_approval']);
+            $row = $this->lockedRow($id, $version, self::EDITABLE);
             if ((int)$row['requester_id'] !== $actor->userId) throw new AuthorizationException();
             $snapshot = json_decode($row['a4_request_data'], true, 32, JSON_THROW_ON_ERROR);
-            $revision = $snapshot['circulation']['revision'] ?? null;
-            if (!is_int($revision) || $revision > $version || isset($snapshot['signatures'][$revision])
-                || !hash_equals($snapshot['circulation']['digest'], A4RequestSnapshot::documentDigest($row))) {
+            $digest = A4RequestSnapshot::documentDigest($row);
+            $revision = $snapshot['circulation']['revision'] ?? $version;
+            $circulationDigest = $snapshot['circulation']['digest'] ?? $digest;
+            if (!is_int($revision) || $revision > $version
+                || !is_string($circulationDigest) || !hash_equals($circulationDigest, $digest)) {
                 throw new \DomainException('BOOKING_VERSION_CONFLICT');
+            }
+            foreach (($snapshot['signatures'] ?? []) as $existing) {
+                if (($existing['actor'] ?? null) === $actor->userId && hash_equals($digest, $existing['digest'] ?? '')) {
+                    throw new \DomainException('BOOKING_VERSION_CONFLICT');
+                }
             }
             if ($name === '' || $name !== trim($snapshot['fields']['requester_name'] ?? '')) {
                 throw new \InvalidArgumentException('SIGNER_NAME_MISMATCH');
             }
             $snapshot['signatures'][$revision] = ['revision'=>$revision, 'name'=>$name,
-                'actor'=>$actor->userId, 'signed_at'=>gmdate('c'), 'digest'=>$snapshot['circulation']['digest']];
+                'actor'=>$actor->userId, 'signed_at'=>gmdate('c'), 'digest'=>$digest, 'source'=>'internal'];
             $before = $this->state($row);
             if (!$this->repo->saveSection3($id,$version,$actor->userId,self::encodeSnapshot($snapshot))) {
                 throw new \DomainException('BOOKING_VERSION_CONFLICT');
             }
             $this->repo->audit('booking.requester_signed',$actor->userId,$before,$before->next($before->status));
-        });
-    }
-
-    public function recall(AuthenticatedPrincipal $actor, int $id, int $version): void
-    {
-        $this->requirePermission($actor, 'booking.officer_request.recall');
-        $this->repo->transaction(function () use ($actor, $id, $version): void {
-            // Match decision's vehicle-then-request lock order, then recheck the version and status.
-            $row = $this->lockScheduled($id, $version, ['pending_approval']);
-            $snapshot = $row['a4_request_data'] ?? null;
-            $cleanSnapshot = A4RequestSnapshot::withoutDecision($snapshot);
-            $this->transition($actor, $this->state($row), 'under_review',
-                $cleanSnapshot !== $snapshot ? $cleanSnapshot : null, 'booking.forward_recalled');
         });
     }
 
@@ -109,7 +105,7 @@ final class BookingApprovalService
         $this->repo->transaction(function () use ($actor,$id,$version): void {
             $row = $this->lockedRow($id,$version,self::RESULT_STATUSES);
             $outcome = $this->repo->decisionOutcome($id);
-            $expected = in_array($row['workflow_status'],['awaiting_rejection_notice','closed_rejected'],true) ? 'rejected' : 'approved';
+            $expected = $row['workflow_status'] === 'closed_rejected' ? 'rejected' : 'approved';
             if ($outcome !== $expected) throw new \DomainException('BOOKING_NOTIFICATION_NO_DECISION');
             if (!$this->repo->publishNotification($id,$actor->userId,$outcome)) {
                 throw new \DomainException('BOOKING_NOTIFICATION_ALREADY_PUBLISHED');
@@ -140,7 +136,7 @@ final class BookingApprovalService
         $this->requirePermission($actor, 'booking.section3_draft.edit');
         $fields = self::section3($post);
         $this->repo->transaction(function () use ($actor, $id, $version, $fields): void {
-            $row = $this->lockedRow($id, $version, [...self::EDITABLE, 'pending_approval']);
+            $row = $this->lockedRow($id, $version, self::EDITABLE);
             $this->storeSection3($row, $actor, 'section3_draft', $fields);
             $this->repo->auditSection3($id, $actor->userId, $version);
         });

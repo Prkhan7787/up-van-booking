@@ -70,16 +70,16 @@ final class PdoVehicleCalendarRepository implements VehicleCalendarRepository
     {
         $this->requireSchedule();
         $confirmed=$this->intervals("SELECT starts_at AS start_at, ends_at AS end_at FROM vehicle_assignments WHERE vehicle_id=:vehicle_id AND status IN ('active','completed') AND starts_at<:window_end AND ends_at>:window_start ORDER BY starts_at LIMIT 5001",$vehicleId,$startUtc,$endUtc,'starts_at');
-        $requests=$this->requestedVehicleEnabled ? $this->intervals("SELECT requested_start_at AS start_at, requested_end_at AS end_at, workflow_status FROM booking_requests WHERE requested_vehicle_id=:vehicle_id AND workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at IS NOT NULL AND requested_start_at<:window_end AND requested_end_at>:window_start ORDER BY requested_start_at LIMIT 5001",$vehicleId,$startUtc,$endUtc,'requested_start_at') : [];
+        $requests=$this->requestedVehicleEnabled ? $this->intervals("SELECT requested_start_at AS start_at, requested_end_at AS end_at, workflow_status FROM booking_requests WHERE requested_vehicle_id=:vehicle_id AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at IS NOT NULL AND requested_start_at<:window_end AND requested_end_at>:window_start ORDER BY requested_start_at LIMIT 5001",$vehicleId,$startUtc,$endUtc,'requested_start_at') : [];
         // Display rows are separate from the unchanged reservation/availability windows.
-        $displayRequests=$this->requestedVehicleEnabled ? $this->intervals("SELECT id AS booking_id, requested_start_at AS start_at, requested_end_at AS end_at, workflow_status FROM booking_requests WHERE requested_vehicle_id=:vehicle_id AND workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned','completed','awaiting_rejection_notice','closed_rejected'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at>requested_start_at AND requested_start_at<:window_end AND requested_end_at>:window_start ORDER BY requested_start_at,id LIMIT 5001",$vehicleId,$startUtc,$endUtc,'requested_start_at') : [];
+        $displayRequests=$this->requestedVehicleEnabled ? $this->intervals("SELECT id AS booking_id, requested_start_at AS start_at, requested_end_at AS end_at, workflow_status FROM booking_requests WHERE requested_vehicle_id=:vehicle_id AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned','completed','closed_rejected'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at>requested_start_at AND requested_start_at<:window_end AND requested_end_at>:window_start ORDER BY requested_start_at,id LIMIT 5001",$vehicleId,$startUtc,$endUtc,'requested_start_at') : [];
         $pending=[];$unconfirmed=[];$complete=false;
         foreach($requests as $request) {
-            if(in_array($request['workflow_status'],['submitted','under_review','pending_approval'],true))$pending[]=$request;
+            if(in_array($request['workflow_status'],['submitted','under_review'],true))$pending[]=$request;
             else $unconfirmed[]=$request; // Approval alone is not a confirmed assignment.
         }
         if($this->requestedVehicleEnabled) {
-            $q=$this->db->prepare("SELECT COUNT(*) FROM booking_requests WHERE requested_vehicle_id=:vehicle_id AND workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned'){$this->activeRequest} AND ((requested_start_at IS NULL AND requested_end_at IS NOT NULL) OR (requested_start_at IS NOT NULL AND requested_end_at IS NULL) OR requested_end_at<=requested_start_at)");
+            $q=$this->db->prepare("SELECT COUNT(*) FROM booking_requests WHERE requested_vehicle_id=:vehicle_id AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned'){$this->activeRequest} AND ((requested_start_at IS NULL AND requested_end_at IS NOT NULL) OR (requested_start_at IS NOT NULL AND requested_end_at IS NULL) OR requested_end_at<=requested_start_at)");
             $q->execute(['vehicle_id'=>$vehicleId]);$complete=(int)$q->fetchColumn()===0;
         }
         return ['requests'=>$displayRequests,'pending'=>$pending,'confirmed'=>$confirmed,'unconfirmed'=>$unconfirmed,'availability_confirmed'=>$complete];
@@ -96,7 +96,7 @@ final class PdoVehicleCalendarRepository implements VehicleCalendarRepository
         $this->requireSchedule();
         $capacity=$window->passengers===null?'':' AND v.passenger_capacity>=:passengers';
         if (!$this->requestedVehicleEnabled) throw new \RuntimeException('REQUESTED_VEHICLE_SCHEMA_REQUIRED');
-        $q=$this->db->prepare("SELECT COUNT(*) FROM vehicles v WHERE v.id=:vehicle_id AND v.is_active=1{$capacity} AND NOT EXISTS (SELECT 1 FROM vehicle_assignments a WHERE a.vehicle_id=v.id AND a.status IN ('active','completed') AND a.starts_at<:assignment_end AND a.ends_at>:assignment_start) AND NOT EXISTS (SELECT 1 FROM booking_requests b WHERE b.requested_vehicle_id=v.id AND b.workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned'){$this->activeRequest} AND b.requested_start_at<:window_end AND b.requested_end_at>:window_start)");
+        $q=$this->db->prepare("SELECT COUNT(*) FROM vehicles v WHERE v.id=:vehicle_id AND v.is_active=1{$capacity} AND NOT EXISTS (SELECT 1 FROM vehicle_assignments a WHERE a.vehicle_id=v.id AND a.status IN ('active','completed') AND a.starts_at<:assignment_end AND a.ends_at>:assignment_start) AND NOT EXISTS (SELECT 1 FROM booking_requests b WHERE b.requested_vehicle_id=v.id AND b.workflow_status IN ('submitted','under_review','awaiting_assignment','assigned'){$this->activeRequest} AND b.requested_start_at<:window_end AND b.requested_end_at>:window_start)");
         // Native PDO prepares require a unique placeholder for every occurrence.
         $params=['vehicle_id'=>$vehicleId,'assignment_start'=>$window->startUtc,'assignment_end'=>$window->endUtc,'window_start'=>$window->startUtc,'window_end'=>$window->endUtc];
         if ($window->passengers!==null) $params['passengers']=$window->passengers;
@@ -107,7 +107,7 @@ final class PdoVehicleCalendarRepository implements VehicleCalendarRepository
     {
         $this->requireSchedule();
         if (!$this->requestedVehicleEnabled) throw new \RuntimeException('REQUESTED_VEHICLE_SCHEMA_REQUIRED');
-        $q=$this->db->prepare("SELECT COUNT(*) FROM booking_requests WHERE requested_vehicle_id=:vehicle_id AND workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at IS NOT NULL AND requested_start_at<:window_end AND requested_end_at>:window_start");
+        $q=$this->db->prepare("SELECT COUNT(*) FROM booking_requests WHERE requested_vehicle_id=:vehicle_id AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at IS NOT NULL AND requested_start_at<:window_end AND requested_end_at>:window_start");
         $q->execute(['vehicle_id'=>$vehicleId,'window_start'=>$window->startUtc,'window_end'=>$window->endUtc]);return (int)$q->fetchColumn();
     }
 

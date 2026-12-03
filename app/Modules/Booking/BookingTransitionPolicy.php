@@ -10,11 +10,9 @@ final class BookingTransitionPolicy
     private const EDGES=[
         'draft:submitted'=>['booking.submit_own','submission'],
         'submitted:under_review'=>['booking.review','review'],
-        'under_review:pending_approval'=>['booking.propose','proposal'],
-        'pending_approval:awaiting_assignment'=>['booking.decision','decision'],
-        'pending_approval:awaiting_rejection_notice'=>['booking.decision','decision'],
+        'under_review:awaiting_assignment'=>['booking.officer_request.forward','officer_result'],
+        'under_review:closed_rejected'=>['booking.officer_request.forward','officer_result'],
         'awaiting_assignment:assigned'=>['assignment.create','assignment'],
-        'awaiting_rejection_notice:closed_rejected'=>['booking.receive_decision','rejection_notice'],
         'assigned:completed'=>['assignment.create','completion'],
         'awaiting_assignment:cancelled'=>['assignment.create','cancellation'],
         'assigned:cancelled'=>['assignment.create','cancellation'],

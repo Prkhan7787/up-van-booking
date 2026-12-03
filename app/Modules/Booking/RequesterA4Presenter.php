@@ -29,14 +29,17 @@ final class RequesterA4Presenter
         // The optional officer annotation applies only to the printed document.
         $data['vehicle_registration']=A4RequestSnapshot::registrationText($row['a4_request_data'] ?? null) ?? (!empty($row['requested_vehicle_id'])
             ?VehicleRegistrationDisplay::format($row['requested_vehicle_registration']??null,$row['requested_vehicle_province']??null):'');
+        $officerResult = A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_officer_result');
         $decision = A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_decision');
         // Privileged views use the default; owner views pass the exact published outcome.
         if ($ownerView) {
             $visibleOutcome = $row['notified_outcome'] ?? null;
             if ($visibleOutcome === null) return $data;
+            if (($officerResult['approval_outcome'] ?? null) === $visibleOutcome) return $data + $officerResult;
             if (($decision['approval_outcome'] ?? $visibleOutcome) !== $visibleOutcome) return $data;
             $decision['approval_outcome'] = $visibleOutcome;
         }
+        if (!$ownerView && $officerResult !== []) return $data + $officerResult;
         return $data + $decision;
     }
     private static function travelParts(array &$data,string $prefix,mixed $value): void

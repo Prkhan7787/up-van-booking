@@ -15,6 +15,11 @@ final class AuthorizationPolicy
         'travel_estimate.view' => ['vehicle_officer', 'admin'],
         'booking.draft.create' => ['requester'],
         'booking.draft.update_own' => ['requester'],
+        'booking.draft.clear_own' => ['requester'],
+        'booking.draft.delete_own' => ['requester'],
+        'booking.submitted.delete_own' => ['requester'],
+        // Still ownership-scoped by the deletion service and database query.
+        'booking.request.delete_own' => ['requester', 'vehicle_officer', 'approver', 'admin'],
         'booking.submit_own' => ['requester', 'vehicle_officer', 'admin', 'approver'],
         'booking.view_own' => ['requester', 'admin'],
         'booking.officer_queue.view' => ['vehicle_officer', 'admin'],

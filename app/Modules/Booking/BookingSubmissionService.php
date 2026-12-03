@@ -26,7 +26,11 @@ final class BookingSubmissionService
                 if(BookingRequestCompleteness::hasSchedule($input->fields+['requested_vehicle_id'=>$input->vehicleId])&&($this->repo->hasRequestConflict($input->vehicleId,$input->fields['requested_start_at'],$input->fields['requested_end_at'])||$this->repo->hasAssignmentConflict($input->vehicleId,$input->fields['requested_start_at'],$input->fields['requested_end_at'])))throw new \DomainException('BOOKING_WINDOW_CONFLICT');
             }
             $number='UPV-'.date('Ymd').'-'.strtoupper(bin2hex(random_bytes(4)));
-            $id=$this->repo->insertDraft($actor->userId,$input->vehicleId,$number,$input->fields);
+            $fields = $input->fields;
+            $fields['a4_request_data'] = A4RequestSnapshot::withExternalDelivery($fields['a4_request_data'], [
+                'target'=>'up_dms', 'status'=>'prepared_not_sent', 'prepared_at'=>gmdate('c'),
+            ]);
+            $id=$this->repo->insertDraft($actor->userId,$input->vehicleId,$number,$fields);
             $this->repo->appendDraftHistory($id,$actor->userId);
             $this->repo->auditDraftCreated($id,$actor->userId);
             $state=$this->workflow->transitionInTransaction($actor,$id,1,'submitted');

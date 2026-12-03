@@ -39,9 +39,9 @@ function stageDWorkflowCases(PDO $db, string $tag, int $officer, int $vehicle, i
     }
     stageDAssert((int)q($db, 'SELECT COUNT(*) FROM user_roles WHERE user_id IN ('.implode(',',array_map('intval',array_values($actors))).')')->fetchColumn()===4, 'workflow actor role fixtures');
 
-    foreach (['director','delegate'] as $authority) foreach (['approved','rejected'] as $outcome) {
-        $label = $authority.'.'.$outcome;
-        $requester = $actors['requester']; $decider = $actors[$authority];
+    foreach (['approved','rejected'] as $outcome) {
+        $label = 'officer.'.$outcome;
+        $requester = $actors['requester']; $decider = $officer;
         q($db, "INSERT INTO booking_requests (requester_id,request_number,passenger_count,requested_start_at,requested_end_at,created_by,updated_by) VALUES (:r,:n,1,'2099-01-01 09:00:00','2099-01-01 10:00:00',:a,:u)", ['r'=>$requester,'n'=>$tag.'.'.$label,'a'=>$requester,'u'=>$requester]);
         $b = (int)$db->lastInsertId(); $runBookings[] = $b;
         $expected = [];
@@ -64,30 +64,13 @@ function stageDWorkflowCases(PDO $db, string $tag, int $officer, int $vehicle, i
         $step('draft','submitted',$requester);
         $step('submitted','under_review',$officer);
         q($db,"INSERT INTO booking_reviews (booking_request_id,reviewed_by,reviewed_at,receipt_result,created_by,updated_by) VALUES (:b,:a,'2098-01-01','received',:c,:u)",['b'=>$b,'a'=>$officer,'c'=>$officer,'u'=>$officer]);
-        q($db,"UPDATE booking_reviews SET receipt_result='ready_for_approval',proposed_at='2098-01-02',proposed_by=:a WHERE booking_request_id=:b",['a'=>$officer,'b'=>$b]);
-        $step('under_review','pending_approval',$officer);
+        $step('under_review',$outcome==='approved'?'awaiting_assignment':'closed_rejected',$officer);
         $review=q($db,'SELECT * FROM booking_reviews WHERE booking_request_id=:b',['b'=>$b])->fetch();
-        stageDAssert($review['receipt_result']==='ready_for_approval' && (int)$review['reviewed_by']===$officer && (int)$review['proposed_by']===$officer && $review['proposed_at'] >= $review['reviewed_at'], $label.'.officer_review');
-        $reference=$authority==='delegate'?'Synthetic delegation '.$tag:null;
+        stageDAssert($review['receipt_result']==='received' && (int)$review['reviewed_by']===$officer, $label.'.officer_review');
         $reason=$outcome==='rejected'?'Synthetic rejection reason':null;
-        q($db,"INSERT INTO approval_decisions (booking_request_id,decided_by,authority_kind,authority_reference,outcome,reason,decided_at,returned_to_officer_at) VALUES (:b,:a,:k,:r,:o,:reason,'2098-01-03','2098-01-03')",['b'=>$b,'a'=>$decider,'k'=>$authority,'r'=>$reference,'o'=>$outcome,'reason'=>$reason]);
-        $waiting=$outcome==='approved'?'awaiting_assignment':'awaiting_rejection_notice';
-        $step('pending_approval',$waiting,$decider);
-        $decision=q($db,'SELECT * FROM approval_decisions WHERE booking_request_id=:b',['b'=>$b])->fetch();
-        stageDAssert((int)$decision['decided_by']===$decider && $decision['authority_kind']===$authority && $decision['authority_reference']===$reference && $decision['outcome']===$outcome && $decision['reason']===$reason && $decision['returned_to_officer_at'] >= $decision['decided_at'], $label.'.decision_and_officer_queue');
-        expectError($db,fn()=>q($db,"UPDATE approval_decisions SET authority_kind='invalid' WHERE booking_request_id=:b",['b'=>$b]),3819);
-        stageDAssert(true,$label.'.authority_constraint');
-        if($authority==='delegate') {
-            expectError($db,fn()=>q($db,"UPDATE approval_decisions SET authority_reference=' ' WHERE booking_request_id=:b",['b'=>$b]),3819);
-            stageDAssert(true,$label.'.delegate_reference_required');
-        }
-        if($outcome==='rejected') {
-            expectError($db,fn()=>q($db,"UPDATE approval_decisions SET reason=' ' WHERE booking_request_id=:b",['b'=>$b]),3819);
-            stageDAssert(true,$label.'.rejection_reason_required');
-        }
         q($db,"INSERT INTO booking_notifications (booking_request_id,outcome,channel,notification_reference,notified_at,notified_by) VALUES (:b,:o,'synthetic',:r,'2098-01-04',:a)",['b'=>$b,'o'=>$outcome,'r'=>$tag.'.'.$label,'a'=>$officer]);
         $notice=q($db,'SELECT * FROM booking_notifications WHERE booking_request_id=:b',['b'=>$b])->fetch();
-        stageDAssert($notice['outcome']===$decision['outcome'] && (int)$notice['notified_by']===$officer && $notice['channel']==='synthetic' && $notice['notification_reference']===$tag.'.'.$label && $notice['notified_at'] >= $decision['returned_to_officer_at'], $label.'.officer_notification');
+        stageDAssert($notice['outcome']===$outcome && (int)$notice['notified_by']===$officer && $notice['channel']==='synthetic' && $notice['notification_reference']===$tag.'.'.$label, $label.'.officer_notification');
         expectError($db,fn()=>q($db,"UPDATE booking_notifications SET channel=' ' WHERE booking_request_id=:b",['b'=>$b]),3819);
         stageDAssert(true,$label.'.notification_channel_constraint');
         if($outcome==='approved') {
@@ -103,7 +86,6 @@ function stageDWorkflowCases(PDO $db, string $tag, int $officer, int $vehicle, i
             $event=q($db,'SELECT assignment_status,workflow_status FROM calendar_events WHERE assignment_id=:id',['id'=>$replacement])->fetch();
             stageDAssert($event===['assignment_status'=>'completed','workflow_status'=>'completed'], $label.'.calendar_completed');
         } else {
-            $step('awaiting_rejection_notice','closed_rejected',$officer);
             stageDAssert((int)q($db,'SELECT COUNT(*) FROM vehicle_assignments WHERE booking_request_id=:b',['b'=>$b])->fetchColumn()===0 && (int)q($db,'SELECT COUNT(*) FROM calendar_events WHERE booking_request_id=:b',['b'=>$b])->fetchColumn()===0, $label.'.no_assignment_or_calendar');
         }
         $history=q($db,'SELECT from_status,to_status,changed_by,booking_version FROM booking_status_history WHERE booking_request_id=:b ORDER BY booking_version',['b'=>$b])->fetchAll();

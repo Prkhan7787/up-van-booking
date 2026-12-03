@@ -31,9 +31,19 @@ final class A4RequestSnapshot
     }
     public static function withSection3(?string $json, string $key, array $fields): string
     {
-        if (!in_array($key, ['section3_draft', 'section3_decision'], true)) throw new \InvalidArgumentException('BOOKING_SNAPSHOT_KEY_INVALID');
+        if (!in_array($key, ['section3_draft', 'section3_decision', 'section3_officer_result'], true)) throw new \InvalidArgumentException('BOOKING_SNAPSHOT_KEY_INVALID');
         $data = $json === null ? ['version'=>1,'fields'=>[]] : json_decode($json, true, 32, JSON_THROW_ON_ERROR);
         $data[$key] = $fields;
+        $encoded = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        if (strlen($encoded) > 170000) throw new \InvalidArgumentException('BOOKING_PAYLOAD_TOO_LARGE');
+        return $encoded;
+    }
+
+    /** Stage a document handoff for the future UP-DMS adapter. This records intent only; it never sends data externally. */
+    public static function withExternalDelivery(string $json, array $delivery): string
+    {
+        $data = json_decode($json, true, 32, JSON_THROW_ON_ERROR);
+        $data['external_delivery'] = $delivery;
         $encoded = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         if (strlen($encoded) > 170000) throw new \InvalidArgumentException('BOOKING_PAYLOAD_TOO_LARGE');
         return $encoded;
@@ -56,7 +66,7 @@ final class A4RequestSnapshot
         $json = $row['a4_request_data'];
         return hash('sha256', json_encode([
             (int)$row['id'], (int)$row['requester_id'], (int)($row['requested_vehicle_id'] ?? 0),
-            self::restore($json), self::registrationText($json),
+            self::restore($json), self::registrationText($json), self::section3($json, 'section3_officer_result'),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 

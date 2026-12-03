@@ -6,14 +6,70 @@ use App\Database\ConnectionFactory;
 use App\Modules\Booking\BookingSubmissionService;
 use App\Modules\Booking\BookingApprovalService;
 use App\Modules\Booking\OfficerBookingDeletionService;
+use App\Modules\Booking\BookingRequestDeletionService;
 use App\Repositories\PdoBookingSubmissionRepository;
+use App\Repositories\PdoBookingRequestDeletionRepository;
+use App\Modules\Booking\RequesterDraftService;
+use App\Repositories\PdoRequesterDraftRepository;
 
-/** Two test-only switches keep this unfinished module disconnected until separately approved. */
+/** Test-only feature switches keep unfinished booking flows separately gated. */
 final class BookingRuntimeFeature
 {
     public static function submissionEnabled(): bool
     {
-        return AuthFeature::testExecutionEnabled() && Env::get('TEST_DB_EXECUTION_APPROVED')==='true' && Env::get('TEST_BOOKING_SUBMISSION_APPROVED')==='true';
+        return AuthFeature::testExecutionEnabled()
+            && Env::get('TEST_DB_EXECUTION_APPROVED') === 'true'
+            && Env::get('TEST_BOOKING_SUBMISSION_APPROVED') === 'true';
+    }
+    public static function requesterDraftDeleteEnabled(): bool
+    {
+        return AuthFeature::testExecutionEnabled()
+            && Env::get('TEST_DB_EXECUTION_APPROVED') === 'true'
+            && Env::get('TEST_BOOKING_REQUESTER_DRAFT_DELETE_APPROVED') === 'true'
+            && \App\Database\BookingSoftDelete::expected();
+    }
+    public static function requesterDraftDeleteService(): ?RequesterDraftService
+    {
+        if (!self::requesterDraftDeleteEnabled()) return null;
+        $config=ConnectionFactory::config('auth_test');
+        if ($config['host']!=='127.0.0.1' || (int)$config['port']!==3306
+            || $config['database']!=='up_van_booking_test' || $config['username']!=='up_van_auth_test') {
+            throw new \App\Core\RequesterBookingUnavailableException();
+        }
+        try {
+            $db=ConnectionFactory::connect('auth_test');
+            if ($db->query('SELECT @@server_uuid')->fetchColumn()!==\App\Database\Migration007TargetIdentity::UUID) {
+                throw new \RuntimeException('BOOKING_DRAFT_DELETE_TARGET_REJECTED');
+            }
+            return new RequesterDraftService(new PdoRequesterDraftRepository($db,'draft_delete'));
+        } catch (\Throwable) {
+            throw new \App\Core\RequesterBookingUnavailableException();
+        }
+    }
+    public static function requesterSubmittedDeleteEnabled(): bool
+    {
+        return AuthFeature::testExecutionEnabled()
+            && Env::get('TEST_DB_EXECUTION_APPROVED') === 'true'
+            && Env::get('TEST_BOOKING_REQUESTER_SUBMITTED_DELETE_APPROVED') === 'true'
+            && \App\Database\BookingSoftDelete::expected();
+    }
+    public static function requesterSubmittedDeleteService(): ?RequesterDraftService
+    {
+        if (!self::requesterSubmittedDeleteEnabled()) return null;
+        $config=ConnectionFactory::config('auth_test');
+        if ($config['host']!=='127.0.0.1' || (int)$config['port']!==3306
+            || $config['database']!=='up_van_booking_test' || $config['username']!=='up_van_auth_test') {
+            throw new \App\Core\RequesterBookingUnavailableException();
+        }
+        try {
+            $db=ConnectionFactory::connect('auth_test');
+            if ($db->query('SELECT @@server_uuid')->fetchColumn()!==\App\Database\Migration007TargetIdentity::UUID) {
+                throw new \RuntimeException('BOOKING_SUBMITTED_DELETE_TARGET_REJECTED');
+            }
+            return new RequesterDraftService(new PdoRequesterDraftRepository($db,'submitted_delete'));
+        } catch (\Throwable) {
+            throw new \App\Core\RequesterBookingUnavailableException();
+        }
     }
     public static function officerReadEnabled(): bool
     {
@@ -67,7 +123,8 @@ final class BookingRuntimeFeature
     {
         $enabled = match ($capability) {
             'read'=>self::officerReadEnabled(),
-            'forward'=>self::officerReadEnabled() && self::officerEditEnabled(),
+            'forward','officer_result'=>self::officerReadEnabled() && self::officerEditEnabled(),
+            'section3_draft'=>self::approvalEnabled(),
             'sign'=>self::officerReadEnabled() && Env::get('TEST_DB_EXECUTION_APPROVED') === 'true'
                 && Env::get('TEST_BOOKING_SIGNATURE_APPROVED') === 'true',
             default=>false,
@@ -100,5 +157,33 @@ final class BookingRuntimeFeature
         return new OfficerBookingDeletionService(
             new PdoBookingSubmissionRepository($db, 'officer_delete')
         );
+    }
+
+    /** New all-status deletion remains closed until its separate process gate is approved. */
+    public static function allStatusDeleteEnabled(): bool
+    {
+        return AuthFeature::testExecutionEnabled()
+            && Env::get('TEST_DB_EXECUTION_APPROVED') === 'true'
+            && Env::get('TEST_BOOKING_ALL_STATUS_DELETE_APPROVED') === 'true'
+            && \App\Database\BookingSoftDelete::expected();
+    }
+
+    public static function allStatusDeleteService(): ?BookingRequestDeletionService
+    {
+        if (!self::allStatusDeleteEnabled()) return null;
+        $config = ConnectionFactory::config('auth_test');
+        if ($config['host'] !== '127.0.0.1' || (int)$config['port'] !== 3306
+            || $config['database'] !== 'up_van_booking_test' || $config['username'] !== 'up_van_auth_test') {
+            return null;
+        }
+        try {
+            $db = ConnectionFactory::connect('auth_test');
+            if ($db->query('SELECT @@server_uuid')->fetchColumn() !== \App\Database\Migration007TargetIdentity::UUID) {
+                throw new \RuntimeException('BOOKING_DELETE_TARGET_REJECTED');
+            }
+            return new BookingRequestDeletionService(new PdoBookingRequestDeletionRepository($db));
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }

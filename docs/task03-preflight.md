@@ -32,7 +32,7 @@ MySQL 8.4 เดิมใช้งานอยู่จึงไม่ติด�
 
 โครงสร้าง SQL ที่ review: **13 business tables + 1 view, 35 FKs, 27 named CHECKs** (นับจาก source ไม่ใช่ metadata server) และ generated unique key 1 active assignment/booking คง replacement chain, booking_reviews, booking_notifications, indexes รถ/คนขับ/คิว/owner/history และสถานะ workflow เดิมทั้งหมด
 
-approved/rejected อยู่ approval_decisions.outcome ส่วน operational states awaiting_assignment/awaiting_rejection_notice/assigned/completed/cancelled/closed_rejected ไม่เปลี่ยนชื่อหรือเพิ่มเส้นทาง workflow ใหม่ Cross-row overlap/authorization/decision-vs-state consistency ยังต้องใช้ service/harness ตาม docs/task02-concurrency.md ไม่อ้างว่า unique/CHECK กัน overlap เอง
+ผลอนุมัติ/ไม่อนุมัติบันทึกใน approval_decisions.outcome; เจ้าหน้าที่เปลี่ยนจาก under_review ไป awaiting_assignment หรือ closed_rejected ได้โดยตรง ส่วน pending_approval/awaiting_rejection_notice ที่อาจมีในข้อมูลเก่าเป็น legacy-only สำหรับอ่านย้อนหลัง ไม่ใช่ transition ปัจจุบัน Cross-row overlap/authorization/decision-vs-state consistency ยังต้องใช้ service/harness ตาม docs/task02-concurrency.md ไม่อ้างว่า unique/CHECK กัน overlap เอง
 
 อ้างอิง review จาก [MySQL CHECK](https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html), [FK](https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html), [implicit commits](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html), [GRANT escaping](https://dev.mysql.com/doc/refman/8.4/en/grant.html) เป็นการเทียบเอกสาร/ตรวจ source ยังไม่ใช่ execution compatibility proof
 

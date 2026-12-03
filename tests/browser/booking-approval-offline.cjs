@@ -33,19 +33,20 @@ function markup(mode) {
     for (const width of [360,1440]) {
       await page.setViewportSize({width,height:960});
       await page.goto(origin+'/queue');
-      assert.match(await page.locator('h1').innerText(), /ติดตามการลงนาม/);
+      assert.match(await page.locator('h1').innerText(), /เอกสารคำร้อง/);
       assert.equal(await page.locator('a[href="/bookings/travel-estimate"]').count(),0);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
     }
     await page.goto(origin+'/officer');
     assert(await page.locator('#requester_name').isEditable());
-    assert(await page.getByRole('button',{name:'บันทึกการตรวจ'}).isVisible());
-    assert(await page.getByRole('button',{name:'ส่งต่อเพื่อลงนาม'}).isVisible());
+    assert(await page.locator('#booking-forward').getByRole('button',{name:'บันทึกและส่งผล'}).isVisible());
+    assert.equal(await page.getByRole('button',{name:'ส่งต่อเพื่อลงนาม'}).count(),0);
+    assert.equal(await page.locator('#booking-forward').getAttribute('action'),'/officer/booking-requests/result');
     await page.goto(origin+'/owner');
     assert(await page.locator('[name=signer_name]').isEditable());
-    assert(await page.getByRole('button',{name:'เชื่อมต่อ UP-DMS'}).isDisabled());
+    assert(await page.getByRole('button',{name:'ส่งเอกสารไป UP-DMS'}).isDisabled());
     await page.goto(origin+'/signed');
-    assert.match(await page.locator('.signature-record').innerText(),/2030-01-02/);
+    assert.equal(await page.locator('.signature-record').count(),0);
     assert.equal(await page.locator('[data-sign-document]').count(),0);
     await page.emulateMedia({media:'print'});
     assert((await page.pdf({preferCSSPageSize:true})).subarray(0,5).equals(Buffer.from('%PDF-')));

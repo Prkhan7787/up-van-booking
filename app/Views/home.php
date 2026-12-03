@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#512D6D">
     <title><?= e($appName) ?> | มหาวิทยาลัยพะเยา</title>
-    <link rel="stylesheet" href="/assets/app.css">
+    <link rel="stylesheet" href="/assets/app.css?v=dashboard-report-20261130-2">
     <link rel="stylesheet" href="/assets/sweetalert2.min.css">
     <script src="/assets/sweetalert2.min.js" defer></script>
     <script src="/assets/app.js" defer></script>
@@ -51,7 +51,7 @@
     </section>
 
     <section class="mt-8 grid gap-4 md:grid-cols-3" aria-label="ขั้นตอนโดยสรุป">
-        <?php $steps = [['01','ยื่นคำขอ','ผู้ขอกรอกข้อมูลการเดินทางและส่งคำขอ'],['02','ตรวจและพิจารณา','เจ้าหน้าที่ตรวจแบบฟอร์มและส่งต่อให้ผู้ขอใช้รถกับผู้บริหารลงนาม'],['03','จัดรถและแจ้งผล','จัดรถและคนขับเมื่อมีหลักฐานลงนามครบ']]; ?>
+        <?php $steps = [['01','ยื่นคำขอ','ผู้ขอกรอกข้อมูลการเดินทางและส่งคำขอ'],['02','ตรวจและพิจารณา','เจ้าหน้าที่ตรวจแบบฟอร์มและบันทึกผลอนุมัติหรือไม่อนุมัติ'],['03','จัดรถและแจ้งผล','แจ้งผลการพิจารณาและดำเนินการจัดรถตามผล']]; ?>
         <?php foreach ($steps as [$number, $title, $description]): ?>
         <article class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
             <div class="flex items-center justify-between gap-4">

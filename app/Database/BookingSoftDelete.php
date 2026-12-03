@@ -8,6 +8,8 @@ use PDO;
 final class BookingSoftDelete
 {
     public const OFFICER_QUEUE_REASON = 'officer_queue_removal';
+    public const REQUESTER_DRAFT_REASON = 'requester_draft_removal';
+    public const REQUESTER_SUBMITTED_REASON = 'requester_submitted_removal';
     public const READ_GRANTS = ['tables'=>['booking_requests'=>['SELECT'=>['deleted_at']]]];
     public const WRITE_GRANTS = ['tables'=>[
         'booking_requests'=>['UPDATE'=>['deleted_at','deleted_by','deletion_reason','updated_by','version']],

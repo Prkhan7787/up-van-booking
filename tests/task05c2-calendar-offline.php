@@ -95,7 +95,7 @@ $pdo->prepared=[]; // Measure only the month operation, not constructor metadata
 $windows=$repo->monthWindows('2026-10-31 17:00:00','2026-11-30 17:00:00');
 calCheck(count($windows['pending'])===1 && count($windows['confirmed'])===1 && count($windows['requests'])===1 && count($pdo->prepared)===3,'month queries separate display workflow from availability intervals');
 calCheck(str_contains($pdo->prepared[0]->sql,'workflow_status IN') && !str_contains($pdo->prepared[0]->sql,'requester_id') && !str_contains($pdo->prepared[0]->sql,'requester_name'),'month pending query omits personal data');
-calCheck(!str_contains($pdo->prepared[0]->sql,'awaiting_assignment') && str_contains($pdo->prepared[0]->sql,'pending_approval'),'pending consideration excludes already approved awaiting assignment');
+calCheck(!str_contains($pdo->prepared[0]->sql,'awaiting_assignment') && !str_contains($pdo->prepared[0]->sql,'pending_approval') && str_contains($pdo->prepared[0]->sql,'under_review'),'pending consideration includes review only, with no signing stage');
 calCheck(str_contains($pdo->prepared[1]->sql,"status='active'") && !str_contains($pdo->prepared[1]->sql,'driver_id'),'confirmed window query excludes completed and driver identity');
 calCheck(array_reduce($pdo->prepared,static fn(bool $safe,CalendarStatement $stmt):bool=>$safe && str_starts_with($stmt->sql,'SELECT '),true),'calendar repository executes SELECT only');
 $window=BookingCalendarWindow::fromQuery(['start'=>'2026-11-20T08:00','end'=>'2026-11-22T17:00','passengers'=>'8']);
@@ -212,7 +212,7 @@ parse_str((string)parse_url($selectedDayHref,PHP_URL_QUERY),$selectedDayParams);
 calCheck(($selectedDayParams['start_date']??null)===$futureStart && ($selectedDayParams['end_date']??null)===$futureStart && ($selectedDayParams['start_time']??null)==='09:15' && ($selectedDayParams['end_time']??null)==='10:45' && ($selectedDayParams['vehicle_id']??null)==='1','clicking a future calendar day carries that date and existing times/vehicle back to the same date fields');
 calCheck(!str_contains($html,'วันนี้</a>') && !str_contains($html,'ค.ศ. ') && !str_contains($html,'พ.ศ. ') && str_contains($html,'เดือนก่อนหน้า') && str_contains($html,'เดือนถัดไป'),'month controls omit today/year caption and retain previous/next controls');
 ob_start();(new App\Controllers\BookingCalendarController($service,$vehicleService))->index($admin);$adminHtml=ob_get_clean();
-calCheck(str_contains($adminHtml,'ถัดไป: แบบฟอร์มคำร้อง A4') && str_contains($adminHtml,'data-booking-can-submit="true"') && str_contains($adminHtml,'disabled') && str_contains($adminHtml,'รอการลงนาม'),'Admin receives the same calendar-to-A4 path independent of booking creation');
+calCheck(str_contains($adminHtml,'ถัดไป: แบบฟอร์มคำร้อง A4') && str_contains($adminHtml,'data-booking-can-submit="true"') && str_contains($adminHtml,'disabled') && !str_contains($adminHtml,'รอการลงนาม'),'Admin receives same calendar-to-A4 path without retired status text');
 $adminNav=file_get_contents(dirname(__DIR__).'/app/Views/partials/navigation.php');
 calCheck(str_contains($adminNav,"\$navigationPolicy->allows(\$navigationRoles, 'travel_estimate.view')") && str_contains($adminNav,'href="/bookings/travel-estimate"'),'calculation navigation is visible only through the Officer/Admin calculation permission');
 $_GET=['month'=>'2026-11','start_date'=>'2026-02-30','end_date'=>'2026-11-20','start_time'=>'08:00','end_time'=>'17:00','passengers'=>'8'];
