@@ -5,6 +5,28 @@ namespace App\Modules\Booking;
 /** Untrusted GET preview only. Never persist or use to approve a booking. */
 final class TravelSnapshot
 {
+    /** Validated location context only; route measures are always recalculated by the map tool. */
+    public static function requestContext(array $query): ?array
+    {
+        foreach (['origin_lat','origin_lng','destination_lat','destination_lng'] as $key) {
+            if (!isset($query[$key]) || (!is_string($query[$key]) && !is_int($query[$key]) && !is_float($query[$key]))) return null;
+        }
+        $originLat=self::coordinate((string)$query['origin_lat'],-90,90);
+        $originLng=self::coordinate((string)$query['origin_lng'],-180,180);
+        $destinationLat=self::coordinate((string)$query['destination_lat'],-90,90);
+        $destinationLng=self::coordinate((string)$query['destination_lng'],-180,180);
+        if ($originLat===null || $originLng===null || $destinationLat===null || $destinationLng===null) return null;
+        $origin=$query['origin']??null;$destination=$query['destination']??'';$source=$query['destination_source']??null;
+        if (!is_string($origin) || trim($origin)==='' || self::length($origin)>160
+            || !is_string($destination) || self::length($destination)>500
+            || !is_string($source) || !in_array($source,['map','search'],true)) return null;
+        $origin=trim($origin);$destination=trim($destination);
+        if (($source==='map' && $destination!=='') || ($source==='search' && $destination==='')) return null;
+        return ['origin'=>$origin,'origin_lat'=>$originLat,'origin_lng'=>$originLng,
+            'destination'=>$destination,'destination_source'=>$source,
+            'destination_lat'=>$destinationLat,'destination_lng'=>$destinationLng];
+    }
+
     public static function preview(array $query, string $vehicleFuelType=''): ?array
     {
         foreach(['origin_lat','origin_lng','destination_lat','destination_lng','route_outbound_m','route_return_m','route_duration_ms','route_return_duration_ms'] as $key)

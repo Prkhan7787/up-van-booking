@@ -60,10 +60,6 @@ final class BookingRequestDeletionService
                 throw new DomainException('BOOKING_DELETE_CONFLICT');
             }
 
-            if ($ownerId !== null && $this->repository->hasPersonalArchive($id, $ownerId)) {
-                throw new DomainException('BOOKING_DELETE_CONFLICT');
-            }
-
             $assignments = $this->repository->lockAssignments($id);
             $snapshotAssignments = [];
             foreach ($assignmentSnapshots as $assignment) {
@@ -77,29 +73,14 @@ final class BookingRequestDeletionService
             ksort($lockedAssignments, SORT_NUMERIC);
             if ($snapshotAssignments !== $lockedAssignments) throw new DomainException('BOOKING_DELETE_CONFLICT');
 
-            $archivePersonal = false;
+            // Every status can be removed; cancel each related active assignment in the same
+            // transaction so the calendar and driver schedule reflect the deletion without
+            // leaving an orphaned job, regardless of trip start or driver acknowledgement.
+            $cancelled = [];
             foreach ($assignments as $assignment) {
                 $assignmentStatus = (string)($assignment['status'] ?? '');
                 if ($assignmentStatus === 'completed' || $assignmentStatus === 'cancelled') continue;
                 if ($assignmentStatus !== 'active') throw new DomainException('BOOKING_DELETE_ASSIGNMENT_STATE_INVALID');
-                // An acknowledged or started trip remains operational; archive it before considering release.
-                if (empty($assignment['starts_in_future'])
-                    || $assignment['driver_acknowledged_at'] !== null
-                    || $assignment['actual_return_at'] !== null) {
-                    if ($ownerId === null) throw new DomainException('BOOKING_DELETE_ASSIGNMENT_IN_PROGRESS');
-                    $archivePersonal = true;
-                    break;
-                }
-            }
-
-            if ($archivePersonal) {
-                $this->repository->auditPersonalArchive($id, $actor->userId, (string)$row['workflow_status'], $version, self::OWN_REASON);
-                return 'archived';
-            }
-
-            $cancelled = [];
-            foreach ($assignments as $assignment) {
-                if ((string)($assignment['status'] ?? '') !== 'active') continue;
                 $assignmentId = (int)($assignment['id'] ?? 0);
                 if ($assignmentId < 1 || !$this->repository->cancelActiveAssignment($assignmentId, $actor->userId, $reason)) {
                     throw new DomainException('BOOKING_DELETE_CONFLICT');

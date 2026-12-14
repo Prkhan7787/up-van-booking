@@ -31,7 +31,7 @@ final class PdoSystemLogRepository implements SystemLogRepository
     {
         $where=[]; $params=[];
         if ($filter->targetUserId!==null) {
-            $where[]="entity_type='user' AND entity_id=:target_user AND action IN ('admin.user.created','admin.user.roles_changed','admin.user.status_changed','auth.test_admin.provisioned')";
+            $where[]="entity_type='user' AND entity_id=:target_user AND action IN ('admin.user.created','admin.user.roles_changed','admin.user.status_changed','admin.user.deleted','auth.test_admin.provisioned')";
             $params['target_user']=(string)$filter->targetUserId;
         }
         if ($filter->action!=='') {$where[]='action=:action';$params['action']=$filter->action;}

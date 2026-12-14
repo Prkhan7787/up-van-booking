@@ -19,7 +19,7 @@ if ($mode==='document') {
     return;
 }
 $rows=[];
-if (in_array($mode,['officer-filled','officer-delete-enabled','officer-after-delete','officer-recall-enabled','officer-after-recall'],true)) {
+if (in_array($mode,['officer-filled','officer-delete-enabled','officer-after-delete','officer-recall-enabled','officer-after-recall','officer-overview'],true)) {
     foreach (['submitted','under_review','awaiting_assignment','assigned','closed_rejected'] as $index=>$status) {
         $rows[]=['id'=>$index+1,'version'=>2,'workflow_status'=>$status,'information_incomplete'=>$index===0,
             'request_number'=>'UPV-SYSTEM-FIXTURE','requester_name'=>'ผู้ขอทดสอบ',
@@ -30,8 +30,10 @@ if (in_array($mode,['officer-filled','officer-delete-enabled','officer-after-del
     if ($mode==='officer-after-recall') $rows[2]['workflow_status']='under_review';
 }
 App\Core\View::renderWithWorkspaceLayout('officer/booking-requests',[
-    'pageTitle'=>'คำร้องงานยานพาหนะ','rows'=>$rows,'page'=>1,
-    'workspaceAuthenticated'=>false,'workspaceRoles'=>[],'activeNav'=>'booking-officer',
+    'pageTitle'=>'คำร้องงานยานพาหนะ','rows'=>$rows,'page'=>1,'statusFilter'=>'all',
+    'workspaceAuthenticated'=>$mode==='officer-overview','workspaceRoles'=>$mode==='officer-overview'?['vehicle_officer']:[],'activeNav'=>'booking-officer',
+    'canViewSummary'=>$mode==='officer-overview','reportCounts'=>['total'=>5,'approved'=>2,'pending'=>2,'rejected'=>1],
+    'reportsAvailable'=>$mode==='officer-overview','activeVehicleCount'=>$mode==='officer-overview'?4:null,'activeDriverCount'=>$mode==='officer-overview'?3:null,
     'canRecall'=>true,'recallEnabled'=>$mode==='officer-recall-enabled','recallCsrf'=>'fixture-csrf',
     'canDelete'=>true,'deleteEnabled'=>$mode==='officer-delete-enabled','deleteCsrf'=>'fixture-csrf',
 ]);

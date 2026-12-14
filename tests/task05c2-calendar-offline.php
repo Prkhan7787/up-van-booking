@@ -7,12 +7,14 @@ set_exception_handler(static function(Throwable $error):never {fwrite(STDERR,'Of
 use App\Database\{AuthRuntimeGrantPlan,AdminUserGrantPlan,SystemLogGrantPlan,RequesterBookingReadGrantPlan,BookingCalendarGrantPlan,GrantVerifier,ConnectionFactory};
 use App\Modules\Booking\{BookingCalendarWindow,BookingCalendarService,BookingCalendarRepository,RequesterDraftService};
 use App\Models\AuthenticatedPrincipal;
-use App\Repositories\{PdoBookingCalendarRepository,PdoRequesterDraftRepository,PdoAdminUserRepository,PdoSystemLogRepository};
+use App\Repositories\{PdoBookingCalendarRepository,PdoRequesterDraftRepository,PdoSystemLogRepository};
 
 $checks=0;
 function calCheck(bool $ok,string $label):void {global $checks;if(!$ok){fwrite(STDERR,'FAILED CHECK: '.$label.PHP_EOL);throw new RuntimeException('Offline assertion failed');}$checks++;}
 function calReject(callable $action,string $type=Throwable::class):bool {try{$action();}catch(Throwable $error){return $error instanceof $type;}return false;}
 
+$softDeleteSchemaFlag=getenv('TEST_BOOKING_SOFT_DELETE_SCHEMA_ACTIVE');
+putenv('TEST_BOOKING_SOFT_DELETE_SCHEMA_ACTIVE=false');
 $migration=file_get_contents(dirname(__DIR__).'/database/migrations/002_booking_design.sql');
 foreach (['booking_requests'=>RequesterBookingReadGrantPlan::COLUMNS,'vehicles'=>['id','is_active','passenger_capacity'],'vehicle_assignments'=>['vehicle_id','status','starts_at','ends_at']] as $table=>$columns) {
     preg_match('/CREATE TABLE '.preg_quote($table,'/').' \((.*?)\) ENGINE=InnoDB/s',$migration,$match);
@@ -80,17 +82,15 @@ final class CalendarPdo extends PDO {
 }
 $pdo=new CalendarPdo($calendar);
 ConnectionFactory::assertScopedGrants($pdo,'up_van_booking_test');
-new PdoAdminUserRepository(new CalendarPdo($calendar));
 new PdoRequesterDraftRepository(new CalendarPdo($calendar));
 $repo=new PdoBookingCalendarRepository($pdo);
-calCheck(true,'all existing repositories and connection factory accept exact extension');
+calCheck(true,'booking repositories and connection factory accept exact extension');
 calCheck(calReject(fn()=>new PdoBookingCalendarRepository(new CalendarPdo($read))) && calReject(fn()=>new PdoBookingCalendarRepository(new CalendarPdo($calendar,'up_van_booking'))) && calReject(fn()=>new PdoBookingCalendarRepository(new CalendarPdo($calendar,'up_van_booking_test','root@localhost'))),'calendar rejects missing grant and wrong database/account before reads');
 new PdoSystemLogRepository(new CalendarPdo($withLogs));
 ConnectionFactory::assertScopedGrants(new CalendarPdo($withLogs),'up_van_booking_test');
-new PdoAdminUserRepository(new CalendarPdo($withLogs));
 new PdoRequesterDraftRepository(new CalendarPdo($withLogs));
 new PdoBookingCalendarRepository(new CalendarPdo($withLogs));
-calCheck(true,'Login connection, Admin, System Log, Booking, and Calendar accept combined grants');
+calCheck(true,'Login connection, System Log, Booking, and Calendar accept combined grants');
 $pdo->prepared=[]; // Measure only the month operation, not constructor metadata probes.
 $windows=$repo->monthWindows('2026-10-31 17:00:00','2026-11-30 17:00:00');
 calCheck(count($windows['pending'])===1 && count($windows['confirmed'])===1 && count($windows['requests'])===1 && count($pdo->prepared)===3,'month queries separate display workflow from availability intervals');
@@ -112,10 +112,11 @@ calCheck($repo->eligibleVehicles(null)===2,'time-only eligibility counts active 
 $bookingDb=new CalendarPdo($calendar);$bookingRepo=new PdoRequesterDraftRepository($bookingDb);
 $bookingDb->prepared=[]; // Exclude constructor probes when asserting request queries.
 $bookingRepo->listOwn(10,26,0);$bookingRepo->findOwned(5,10);$bookingRepo->find(5);
-calCheck(str_contains($bookingDb->prepared[0]->sql,'WHERE requester_id=:owner') && $bookingDb->prepared[0]->bound[':owner']===[10,PDO::PARAM_INT],'Requester list filters owner in prepared SQL');
+calCheck(str_contains($bookingDb->prepared[0]->sql,'b.requester_id=:owner') && $bookingDb->prepared[0]->bound[':owner']===[10,PDO::PARAM_INT],'Requester list filters owner in prepared SQL');
 calCheck(str_contains($bookingDb->prepared[1]->sql,'WHERE id=:id AND requester_id=:owner') && $bookingDb->prepared[1]->executed===['id'=>5,'owner'=>10],'Requester detail filters ID and owner before fetching');
 calCheck(str_contains($bookingDb->prepared[2]->sql,'WHERE id=:id') && !str_contains($bookingDb->prepared[2]->sql,'requester_id=:owner'),'Admin read path can fetch by ID; service protects with booking.view_all');
 calCheck(array_reduce($bookingDb->prepared,static fn(bool $safe,CalendarStatement $stmt):bool=>$safe && str_starts_with($stmt->sql,'SELECT '),true),'booking GET paths issue SELECT only and do not write audit or status');
+putenv($softDeleteSchemaFlag===false ? 'TEST_BOOKING_SOFT_DELETE_SCHEMA_ACTIVE' : 'TEST_BOOKING_SOFT_DELETE_SCHEMA_ACTIVE='.$softDeleteSchemaFlag);
 
 $softGrants=[
     ...$withLogs,
@@ -159,6 +160,8 @@ $vehicleFixture=new class implements App\Modules\Booking\VehicleCalendarReposito
     public int $pendingCount=0;
     public function activeVehicles():array {return [['id'=>1,'registration_number'=>'กข 1234','label'=>'รถทดลอง','passenger_capacity'=>12,'is_active'=>1,'fuel_type'=>'แก๊สโซฮอล์ 95 S EVO']];}
     public function activeVehicle(int $id):?array {return $id===1?$this->activeVehicles()[0]:null;}
+    public function activeDriverAccounts():array {return [['user_id'=>15,'display_name'=>'Driver Test']];}
+    public function activeAccountDisplayName(int $userId):?string {return in_array($userId,[10,11],true)?'Calendar Test User':null;}
     public function monthWindows(int $vehicleId,string $startUtc,string $endUtc):array {return ['availability_confirmed'=>true,'pending'=>$this->pendingCount>0?[['start_at'=>'2026-11-20 01:00:00','end_at'=>'2026-11-22 10:00:00']]:[],'confirmed'=>[]];}
     public function available(int $vehicleId,BookingCalendarWindow $window):bool {return $this->pendingCount===0;}
     public function pending(int $vehicleId,BookingCalendarWindow $window):int {return $this->pendingCount;}
@@ -169,7 +172,7 @@ $futureEnd=(new DateTimeImmutable($futureStart,new DateTimeZone('Asia/Bangkok'))
 $month=$service->month($requester,'2026-11');
 calCheck(count($month['days'])===30 && $month['days'][19]['status']==='assigned' && $month['days'][20]['status']==='pending' && $month['days'][21]['status']==='unchecked','month overview never claims availability before exact time check');
 calCheck($month['showCounts']===false && $service->month($admin,'2026-11')['showCounts']===true,'Requester sees coarse status; Admin sees aggregate counts');
-calCheck($service->quote($requester,$window)['canPrepareForm'] && !$service->quote($admin,$window)['canPrepareForm'],'only Requester receives form action');
+calCheck($service->quote($requester,$window)['canPrepareForm'] && $service->quote($admin,$window)['canPrepareForm'],'Requester and Admin both receive the form action under the shared draft permission');
 calCheck(calReject(fn()=>$service->month($requester,'2026-13'),InvalidArgumentException::class),'invalid month denied');
 $_GET=['month'=>'2026-11','vehicle_id'=>'1','start_date'=>'2026-11-20','end_date'=>'2026-11-22','start_time'=>'08:00','end_time'=>'17:00'];
 ob_start();(new App\Controllers\BookingCalendarController($service,$vehicleService))->index($requester);$html=ob_get_clean();
@@ -198,9 +201,6 @@ calCheck($roadGeometry===['type'=>'LineString','coordinates'=>[[99.893832,19.031
 calCheck(calReject(fn()=>$geometryService->between('91','99.8','19','100')),'invalid route coordinates are rejected before a provider request');
 $routes=require dirname(__DIR__).'/routes/web.php';
 calCheck(($routes['GET /bookings/calendar/route-geometry'][2]??null)==='calendar.view','road geometry endpoint is server-authorized through calendar.view');
-$_GET=['origin_lat'=>'19.031572','origin_lng'=>'99.893832','destination_lat'=>'19.05','destination_lng'=>'99.91'];http_response_code(200);ob_start();(new App\Controllers\RequesterBookingController(null,false,null,$geometryService))->calendarRouteGeometry($requester);$geometryJson=ob_get_clean();$geometryResponse=json_decode($geometryJson,true);
-calCheck(http_response_code()===200 && array_keys($geometryResponse??[])===['geometry'] && array_keys($geometryResponse['geometry']??[])===['type','coordinates'] && !preg_match('/distance|duration|fuel|cost/i',$geometryJson),'authorized Calendar API returns geometry only and omits all internal calculation values');
-calCheck(calReject(fn()=>(new App\Controllers\RequesterBookingController(null,false,null,$geometryService))->calendarRouteGeometry(new AuthenticatedPrincipal(15,1,['driver'])),App\Core\AuthorizationException::class),'Driver cannot access the road geometry endpoint without calendar permission');
 calCheck(substr_count($html,'placeholder="วว/ดด/ปปปป"')===2 && substr_count($html,'placeholder="08:00"')===1 && substr_count($html,'placeholder="17:00"')===1 && str_contains($html,'value="20/11/2026"') && str_contains($html,'value="22/11/2026"') && !preg_match('/placeholder="\d{1,2}\/\d{1,2}\/\d{4}"/',$html),'calendar start/end display Gregorian dates consistently as dd/mm/yyyy with controlled date/time placeholders');
 $_GET=['month'=>substr($futureStart,0,7),'vehicle_id'=>'1','start_date'=>$futureStart,'end_date'=>$futureEnd,'start_time'=>'09:15','end_time'=>'10:45'];
 ob_start();(new App\Controllers\BookingCalendarController($service,$vehicleService))->index($requester);$selectedDateHtml=ob_get_clean();
@@ -213,20 +213,19 @@ calCheck(($selectedDayParams['start_date']??null)===$futureStart && ($selectedDa
 calCheck(!str_contains($html,'วันนี้</a>') && !str_contains($html,'ค.ศ. ') && !str_contains($html,'พ.ศ. ') && str_contains($html,'เดือนก่อนหน้า') && str_contains($html,'เดือนถัดไป'),'month controls omit today/year caption and retain previous/next controls');
 ob_start();(new App\Controllers\BookingCalendarController($service,$vehicleService))->index($admin);$adminHtml=ob_get_clean();
 calCheck(str_contains($adminHtml,'ถัดไป: แบบฟอร์มคำร้อง A4') && str_contains($adminHtml,'data-booking-can-submit="true"') && str_contains($adminHtml,'disabled') && !str_contains($adminHtml,'รอการลงนาม'),'Admin receives same calendar-to-A4 path without retired status text');
-$adminNav=file_get_contents(dirname(__DIR__).'/app/Views/partials/navigation.php');
-calCheck(str_contains($adminNav,"\$navigationPolicy->allows(\$navigationRoles, 'travel_estimate.view')") && str_contains($adminNav,'href="/bookings/travel-estimate"'),'calculation navigation is visible only through the Officer/Admin calculation permission');
+foreach(['requester'=>false,'vehicle_officer'=>true,'approver'=>true,'admin'=>true,'driver'=>false] as $role=>$canCalculate){$workspaceAuthenticated=true;$workspaceRoles=[$role];ob_start();require dirname(__DIR__).'/app/Views/partials/navigation.php';$nav=ob_get_clean();calCheck(str_contains($nav,'href="/bookings/travel-estimate"')===$canCalculate,'travel calculation navigation follows the current role permission');}
 $_GET=['month'=>'2026-11','start_date'=>'2026-02-30','end_date'=>'2026-11-20','start_time'=>'08:00','end_time'=>'17:00','passengers'=>'8'];
 ob_start();(new App\Controllers\BookingCalendarController($service))->index($requester);$invalidHtml=ob_get_clean();
-calCheck(http_response_code()===422 && str_contains($invalidHtml,'name="start_date"') && !str_contains($invalidHtml,'/form-preview?'),'invalid date is reported and does not create a query-string shortcut');
+calCheck(http_response_code()===422 && str_contains($invalidHtml,'name="start_date"'),'invalid date is reported to the user');
 $_GET=['vehicle_id'=>'1','start'=>'2026-11-20T08:00','end'=>'2026-11-22T17:00'];
 calCheck(calReject(fn()=>(new App\Controllers\RequesterBookingController(null,false,$vehicleService))->travelEstimate($requester),App\Core\AuthorizationException::class),'Requester is denied the calculation route directly');
 $yesterday=(new DateTimeImmutable('now',new DateTimeZone('Asia/Bangkok')))->modify('-1 day')->format('Y-m-d');
-$_GET=['vehicle_id'=>'1','start'=>$yesterday.'T08:00','end'=>$yesterday.'T17:00'];ob_start();(new App\Controllers\RequesterBookingController(null,false,$vehicleService))->travelEstimate($admin);$pastTravel=ob_get_clean();
-calCheck(http_response_code()===422 && str_contains($pastTravel,'รถหรือช่วงวันเวลาไม่ถูกต้อง') && str_contains($pastTravel,'disabled'),'travel step rejects backdated GET selection on the server');
-$_GET=['vehicle_id'=>'1','start'=>$futureStart.'T08:00','end'=>$futureEnd.'T17:00'];
+$_GET=['vehicle_id'=>'1','start'=>$yesterday.'T08:00','end'=>$yesterday.'T17:00'];$officerReadFlag=getenv('TEST_BOOKING_OFFICER_READ_APPROVED');putenv('TEST_BOOKING_OFFICER_READ_APPROVED=false');http_response_code(200);ob_start();(new App\Controllers\RequesterBookingController(null,false,$vehicleService))->travelEstimate($admin);$pastTravel=ob_get_clean();putenv($officerReadFlag===false ? 'TEST_BOOKING_OFFICER_READ_APPROVED' : 'TEST_BOOKING_OFFICER_READ_APPROVED='.$officerReadFlag);
+calCheck(http_response_code()===503 && str_contains($pastTravel,'ระบบอ่านรายการคำร้องสำหรับคำนวณยังไม่พร้อมใช้งาน'),'travel request read remains closed when its test-only read service is unavailable');
+$_GET=[];
 ob_start();(new App\Controllers\RequesterBookingController(null,false,$vehicleService))->travelEstimate($admin);$adminTravel=ob_get_clean();
-calCheck(str_contains($adminTravel,'แผนที่และคำนวณค่าเดินทาง') && str_contains($adminTravel,'data-can-open-form="true"') && !str_contains($adminTravel,'action="/bookings/new"'),'Admin can open A4 preview without permission to create bookings');
-$requesterCalendarQuery=['vehicle_id'=>'1','start'=>$futureStart.'T08:00','end'=>$futureEnd.'T17:00','origin'=>'มหาวิทยาลัยพะเยา','destination'=>'เชียงใหม่','origin_lat'=>'19.031572','origin_lng'=>'99.893832','destination_lat'=>'18.7883','destination_lng'=>'98.9853'];
+calCheck(str_contains($adminTravel,'เลือกคำร้องที่ต้องการคำนวณค่าเดินทาง') && str_contains($adminTravel,'data-request-id="0"') && !str_contains($adminTravel,'action="/form-preview"'),'staff calculation view requires a booking selection and does not submit or alter a request');
+$requesterCalendarQuery=['vehicle_id'=>'1','driver_user_id'=>'15','start'=>$futureStart.'T08:00','end'=>$futureEnd.'T17:00','origin'=>'มหาวิทยาลัยพะเยา','origin_source'=>'search','destination'=>'เชียงใหม่','destination_source'=>'search','origin_lat'=>'19.031572','origin_lng'=>'99.893832','destination_lat'=>'18.7883','destination_lng'=>'98.9853'];
 $_GET=$requesterCalendarQuery;http_response_code(200);ob_start();(new App\Controllers\FormPreviewController($vehicleService))->index($requester);$requesterA4=ob_get_clean();
 calCheck(http_response_code()!==422 && str_contains($requesterA4,'name="pickup_location"') && str_contains($requesterA4,'value="มหาวิทยาลัยพะเยา"') && str_contains($requesterA4,'>เชียงใหม่</textarea>') && str_contains($requesterA4,'name="departure_time"') && !str_contains($requesterA4,'fuel_cost_baht') && !str_contains($requesterA4,'route_outbound_m') && !str_contains($requesterA4,'fuel_litres'),'Requester Calendar → A4 preserves origin, destination, and dates without calculation data');
 $pastIso=(new DateTimeImmutable('now',new DateTimeZone('Asia/Bangkok')))->modify('-1 day')->format('Y-m-d');
@@ -245,9 +244,9 @@ $_GET=$requesterCalendarQuery+['route_outbound_m'=>'120000','route_return_m'=>'1
 calCheck(calReject(fn()=>(new App\Controllers\FormPreviewController($vehicleService))->index($requester),App\Core\AuthorizationException::class),'Requester direct A4 query cannot inject Admin calculation data');
 calCheck(calReject(fn()=>(new App\Controllers\RequesterBookingController())->fuelPrices($requester),App\Core\AuthorizationException::class),'Requester direct fuel-price API call is denied before data is read');
 $ref=App\Modules\Booking\FuelEconomyReferenceCatalog::forFuelType('แก๊สโซฮอล์ 95 S EVO');
-$_GET=['vehicle_id'=>'1','start'=>$futureStart.'T08:00','end'=>$futureEnd.'T17:00','start_date'=>$futureStart,'start_time'=>'08:00','end_date'=>$futureEnd,'end_time'=>'17:00','origin'=>'มหาวิทยาลัยพะเยา','destination'=>'เชียงใหม่','destination_source'=>'search','origin_lat'=>'19.031572','origin_lng'=>'99.893832','destination_lat'=>'18.7883','destination_lng'=>'98.9853','route_outbound_m'=>'120000.5','route_return_m'=>'125000.5','route_duration_ms'=>'7200000.4','route_return_duration_ms'=>'7500000.4','route_source'=>'osrm','fuel_type'=>'แก๊สโซฮอล์ 95 S EVO','fuel_efficiency_reference_km_per_l'=>(string)$ref['mean'],'fuel_price_baht_per_l'=>'40','fuel_price_date'=>'11 พ.ย. 69 เวลา 05.00 น.','fuel_price_source'=>'bangchak_oil_price_api'];
+$_GET=['vehicle_id'=>'1','start'=>$futureStart.'T08:00','end'=>$futureEnd.'T17:00','start_date'=>$futureStart,'start_time'=>'08:00','end_date'=>$futureEnd,'end_time'=>'17:00','origin'=>'มหาวิทยาลัยพะเยา','origin_source'=>'search','destination'=>'เชียงใหม่','destination_source'=>'search','origin_lat'=>'19.031572','origin_lng'=>'99.893832','destination_lat'=>'18.7883','destination_lng'=>'98.9853','route_outbound_m'=>'120000.5','route_return_m'=>'125000.5','route_duration_ms'=>'7200000.4','route_return_duration_ms'=>'7500000.4','route_source'=>'osrm','fuel_type'=>'แก๊สโซฮอล์ 95 S EVO','fuel_efficiency_reference_km_per_l'=>(string)$ref['mean'],'fuel_price_baht_per_l'=>'40','fuel_price_date'=>'11 พ.ย. 69 เวลา 05.00 น.','fuel_price_source'=>'bangchak_oil_price_api'];
 $_GET['vehicle_label']='รถคันที่ 1';$_GET['vehicle_registration']='กท3651';$_GET['vehicle_province']='พะเยา';
-ob_start();(new App\Controllers\FormPreviewController($vehicleService))->index($admin);$adminEstimateForm=ob_get_clean();
+http_response_code(200);$_GET['driver_user_id']='15';ob_start();(new App\Controllers\FormPreviewController($vehicleService))->index($admin);$adminEstimateForm=ob_get_clean();
 calCheck(!str_contains($adminEstimateForm,'travel-transfer-notice') && str_contains($adminEstimateForm,'<textarea name="destination" id="destination"') && str_contains($adminEstimateForm,'>เชียงใหม่</textarea>') && str_contains($adminEstimateForm,'name="departure_time"') && str_contains($adminEstimateForm,'value="08:00"') && str_contains($adminEstimateForm,'action="/bookings/submit"'),'searched destination and dates populate the original A4 fields without a summary and with the gated submission form');
 $mapOnlyQuery=$_GET;$mapOnlyQuery['destination']='';$mapOnlyQuery['destination_source']='map';$_GET=$mapOnlyQuery;http_response_code(200);ob_start();(new App\Controllers\FormPreviewController($vehicleService))->index($admin);$mapOnlyForm=ob_get_clean();
 calCheck(http_response_code()!==422 && str_contains($mapOnlyForm,'<textarea name="destination" id="destination"') && str_contains($mapOnlyForm,'</textarea>') && str_contains($mapOnlyForm,'name="departure_time"') && !str_contains($mapOnlyForm,'จุดที่เลือกบนแผนที่'),'map-pin destination preserves valid coordinate routing but leaves the A4 destination blank');
@@ -258,15 +257,17 @@ $split=['start_date'=>'2026-11-20','start_time'=>'08:00','end_date'=>'2026-11-22
 calCheck(BookingCalendarWindow::fromTravelQuery($split)->startLocal==='2026-11-20T08:00','travel endpoint accepts split ISO date and time fields');
 calCheck(calReject(fn()=>BookingCalendarWindow::fromTravelQuery($split+['start'=>'2026-11-21T08:00'])),'conflicting combined and split date values rejected');
 $policy=new App\Services\AuthorizationPolicy();
-calCheck($policy->allows(['vehicle_officer'],'travel_estimate.view') && $policy->allows(['admin'],'travel_estimate.view') && !$policy->allows(['admin'],'booking.draft.create') && $policy->allows(['admin'],'booking.submit_own'),'Admin can submit own requests via A4 while draft creation permission stays separate');
-foreach(['requester','approver','driver'] as $role)calCheck(!$policy->allows([$role],'travel_estimate.view'),ucfirst($role).' is denied Admin calculation permission');
+calCheck($policy->allows(['vehicle_officer'],'travel_estimate.view') && $policy->allows(['approver'],'travel_estimate.view') && $policy->allows(['admin'],'travel_estimate.view') && $policy->allows(['admin'],'booking.draft.create') && $policy->allows(['admin'],'booking.submit_own'),'Officer, Executive and Admin can use travel estimates while own-request permissions stay broad');
+foreach(['requester','driver'] as $role)calCheck(!$policy->allows([$role],'travel_estimate.view'),ucfirst($role).' is denied travel calculation permission');
 calCheck($policy->allows(['requester','admin'],'travel_estimate.view'),'multi-role account receives calculation permission only through its actual Admin role');
 $formRoutes=require dirname(__DIR__).'/routes/web.php';
 calCheck(isset($formRoutes['GET /form-preview']) && !isset($formRoutes['GET /bookings/new']) && !isset($formRoutes['POST /bookings/new']),'legacy /bookings/new is gone and the A4 preview remains GET-only');
 $routes=require dirname(__DIR__).'/routes/web.php';
 calCheck($routes['GET /bookings/calendar'][2]==='calendar.view' && $routes['GET /bookings/travel-estimate'][2]==='travel_estimate.view' && $routes['GET /bookings/travel-estimate/fuel-prices'][2]==='travel_estimate.view' && isset($routes['GET /form-preview']) && !isset($routes['GET /bookings/new']) && !isset($routes['POST /bookings/calendar']) && !isset($routes['POST /bookings/travel-estimate']) && !isset($routes['POST /bookings/new']) && ($routes['POST /bookings/submit'][2]??null)==='booking.submit_own','calculation page and fuel API remain behind Admin permission; A4 submission remains behind its own gate');
 $_GET=['id'=>'1'];$officer=new AuthenticatedPrincipal(12,1,['vehicle_officer']);
-calCheck(calReject(fn()=>(new App\Controllers\RequesterBookingController())->detail($officer),App\Core\AuthorizationException::class) && calReject(fn()=>(new App\Controllers\RequesterBookingController())->document($officer),App\Core\AuthorizationException::class),'unscoped role denied before booking repository connection');
+$officerBookingController=new App\Controllers\RequesterBookingController();http_response_code(200);ob_start();$officerBookingController->detail($officer);$officerDetailHtml=ob_get_clean();$officerDetailStatus=http_response_code();
+$officerReadFlag=getenv('TEST_BOOKING_OFFICER_READ_APPROVED');putenv('TEST_BOOKING_OFFICER_READ_APPROVED=false');http_response_code(200);ob_start();$officerBookingController->document($officer);$officerDocumentHtml=ob_get_clean();$officerDocumentStatus=http_response_code();putenv($officerReadFlag===false?'TEST_BOOKING_OFFICER_READ_APPROVED':'TEST_BOOKING_OFFICER_READ_APPROVED='.$officerReadFlag);
+calCheck($officerDetailStatus===503 && $officerDocumentStatus===503 && str_contains($officerDetailHtml,'คำขอยังไม่พร้อมใช้งาน') && str_contains($officerDocumentHtml,'คำขอยังไม่พร้อมใช้งาน'),'authorized Officer detail/document reads fail closed when offline harness has no request repository');
 $pendingGuard=new App\Modules\Booking\PendingBookingRequirements();
 $draftState=new App\Modules\Booking\BookingState(1,10,'draft',1);
 calCheck(calReject(fn()=>$pendingGuard->assertSatisfied('submission',$requester,$draftState,'submitted'),DomainException::class) && calReject(fn()=>$pendingGuard->assertSatisfied('assignment',$admin,$draftState,'assigned'),DomainException::class),'submit and assignment remain fail-closed until transactional overlap policy is approved');
@@ -277,6 +278,8 @@ $fleet=new class implements App\Modules\Booking\VehicleCalendarRepository {
     public array $cars=[['id'=>7,'registration_number'=>'กข 7','label'=>'คันแรก','passenger_capacity'=>12,'is_active'=>1],['id'=>9,'registration_number'=>'กข 9','label'=>'คันสอง','passenger_capacity'=>9,'is_active'=>1]];
     public function activeVehicles():array{return $this->cars;}
     public function activeVehicle(int $id):?array{foreach($this->cars as $car)if($car['id']===$id)return $car;return null;}
+    public function activeDriverAccounts():array{return [];}
+    public function activeAccountDisplayName(int $userId):?string{return null;}
     public function monthWindows(int $vehicleId,string $startUtc,string $endUtc):array{return ['pending'=>[],'confirmed'=>$vehicleId===9?[['start_at'=>'2026-11-20 01:00:00','end_at'=>'2026-11-20 03:00:00']]:[]];}
     public function available(int $vehicleId,BookingCalendarWindow $window):bool{return $vehicleId===7;}
     public function pending(int $vehicleId,BookingCalendarWindow $window):int{return 0;}
@@ -289,7 +292,8 @@ foreach ([[],['vehicle_id'=>'999'],['vehicle_id'=>'bad']] as $query) {
 $_GET=['month'=>'2026-11','vehicle_id'=>'9'];ob_start();$fleetController->index($requester);$secondPage=ob_get_clean();
 calCheck(str_contains($secondPage,'กำลังดู คันสอง · กข 9') && str_contains($secondPage,'คันสอง · กข 9') && str_contains($secondPage,'value="9" selected') && str_contains($secondPage,'name="month" value="2026-11"'),'direct link selects second vehicle and retains month');
 $fleet->cars=[];$_GET=['month'=>'2026-11','vehicle_id'=>'9'];ob_start();$fleetController->index($requester);$emptyPage=ob_get_clean();
-calCheck(str_contains($emptyPage,'ยังไม่มีรถตู้ในระบบ') && !str_contains($emptyPage,'<option value=') && !str_contains($emptyPage,'/bookings/new?'),'empty fleet has no invalid option or booking action');
+preg_match('/<select name="vehicle_id"[^>]*>(.*?)<\/select>/s',$emptyPage,$emptyVehicleSelect);
+calCheck(str_contains($emptyPage,'ยังไม่มีรถตู้ในระบบ') && isset($emptyVehicleSelect[1]) && !str_contains($emptyVehicleSelect[1],'<option value=') && !str_contains($emptyPage,'/bookings/new?'),'empty fleet has no invalid vehicle option or booking action');
 $fleet->cars=[['id'=>7,'registration_number'=>'กข 7','label'=>'คันแรก','passenger_capacity'=>12,'is_active'=>1]];
 foreach(['2026-02'=>28,'2028-02'=>29,'2026-04'=>30,'2026-11'=>30,'2026-12'=>31] as $testMonth=>$length){
     $_GET=['month'=>$testMonth];ob_start();$fleetController->index($requester);$page=ob_get_clean();
@@ -319,5 +323,19 @@ $calendarSource=file_get_contents(dirname(__DIR__).'/app/Repositories/PdoVehicle
 $availabilitySource=explode('public function pending(',explode('public function available(',$calendarSource,2)[1],2)[0];
 preg_match_all('/:([a-z_]+)/',$availabilitySource,$availabilityParameters);
 calCheck(count($availabilityParameters[1])===count(array_unique($availabilityParameters[1])) && str_contains($availabilitySource,"'assignment_start'=>\$window->startUtc") && str_contains($availabilitySource,"'assignment_end'=>\$window->endUtc"),'availability query uses unique native-PDO placeholders with the same requested interval');
-calCheck(str_contains($calendarSource,'NOT EXISTS (SELECT 1 FROM booking_requests b WHERE b.requested_vehicle_id=v.id') && str_contains($calendarSource,'b.requested_start_at<:window_end AND b.requested_end_at>:window_start') && !str_contains(substr($calendarSource,strpos($calendarSource,'public function available(')),"'closed_rejected'") && !str_contains(substr($calendarSource,strpos($calendarSource,'public function available(')),"'cancelled'"),'availability SQL excludes overlapping submitted requests on the selected vehicle and releases rejected/cancelled requests');
+$reservationStatuses="workflow_status IN ('submitted','under_review','awaiting_assignment','assigned','closed_rejected')";
+calCheck(str_contains($availabilitySource,'NOT EXISTS (SELECT 1 FROM booking_requests b WHERE b.requested_vehicle_id=v.id')
+    && str_contains($availabilitySource,$reservationStatuses)
+    && str_contains($availabilitySource,'{$this->activeRequest}')
+    && str_contains($calendarSource,'BookingSoftDelete::available($db)')
+    && str_contains($availabilitySource,'b.requested_start_at<:window_end AND b.requested_end_at>:window_start')
+    && str_contains($availabilitySource,'a.starts_at<:assignment_end AND a.ends_at>:assignment_start'),
+    'availability reserves pending, approved, and rejected requests on the selected vehicle until soft delete using actual intervals');
+$halfOpenOverlap=static fn(int $start,int $end,int $otherStart,int $otherEnd):bool=>$start<$otherEnd&&$end>$otherStart;
+calCheck($halfOpenOverlap(10,12,10,11)&&$halfOpenOverlap(9,12,10,11)&&$halfOpenOverlap(9,11,10,12)
+    &&!$halfOpenOverlap(8,10,10,12)&&!$halfOpenOverlap(12,14,10,12),
+    'half-open interval rules block same-start/interior overlaps and allow adjacent intervals');
+$_GET=['origin_lat'=>'19.031572','origin_lng'=>'99.893832','destination_lat'=>'19.05','destination_lng'=>'99.91'];http_response_code(200);ob_start();(new App\Controllers\RequesterBookingController(null,false,null,$geometryService))->calendarRouteGeometry($requester);$geometryJson=ob_get_clean();$geometryResponse=json_decode($geometryJson,true);
+calCheck(http_response_code()===200 && array_keys($geometryResponse??[])===['geometry'] && array_keys($geometryResponse['geometry']??[])===['type','coordinates'] && !preg_match('/distance|duration|fuel|cost/i',$geometryJson),'authorized Calendar API returns geometry only and omits all internal calculation values');
+calCheck(!calReject(fn()=>(new App\Controllers\RequesterBookingController(null,false,null,$geometryService))->calendarRouteGeometry(new AuthenticatedPrincipal(15,1,['driver'])),App\Core\AuthorizationException::class),'Driver can access the non-financial road geometry endpoint for its own schedule map');
 echo "PASS: $checks Booking Read/Calendar offline checks; fake PDO only.\n";

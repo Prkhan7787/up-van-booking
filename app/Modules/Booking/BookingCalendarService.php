@@ -51,14 +51,21 @@ final class BookingCalendarService
     }
     private static function displayRequests(array $rows,string $start,string $end): array
     {
-        $result=[];
+        $result=[];$dayStart=self::timestamp($start);$dayEnd=self::timestamp($end);$bangkok=new DateTimeZone('Asia/Bangkok');
         foreach ($rows as $row) {
-            if (!isset($row['booking_id'],$row['workflow_status'],$row['start_at'],$row['end_at'])) continue;
-            try { $overlap=self::overlaps([$row],$start,$end); }
-            catch (\RuntimeException) { continue; }
-            if ($overlap) $result[(int)$row['booking_id']]=['booking_id'=>(int)$row['booking_id'],'workflow_status'=>(string)$row['workflow_status']];
+            if (!isset($row['workflow_status'],$row['start_at'],$row['end_at']) || !is_string($row['workflow_status']) || !is_string($row['start_at']) || !is_string($row['end_at'])) continue;
+            try {$requestStart=self::timestamp($row['start_at']);$requestEnd=self::timestamp($row['end_at']);}
+            catch (\RuntimeException) {continue;}
+            if($requestStart >= $requestEnd || $requestStart >= $dayEnd || $requestEnd <= $dayStart) continue;
+            $clippedStart=$requestStart < $dayStart ? $dayStart : $requestStart;
+            $clippedEnd=$requestEnd > $dayEnd ? $dayEnd : $requestEnd;
+            [, $color]=OfficerBookingDisplay::status($row['workflow_status']);
+            $result[]=['workflow_status'=>$row['workflow_status'],'color'=>$color,
+                'start_time'=>$clippedStart->setTimezone($bangkok)->format('H:i'),
+                'end_time'=>$clippedEnd==$dayEnd ? '24:00' : $clippedEnd->setTimezone($bangkok)->format('H:i')];
         }
-        return array_values($result);
+        usort($result,static fn(array $a,array $b):int=>[$a['start_time'],$a['end_time']]<=>[$b['start_time'],$b['end_time']]);
+        return $result;
     }
     private function allow(AuthenticatedPrincipal $actor): void
     {

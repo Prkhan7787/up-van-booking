@@ -1,6 +1,6 @@
 <section aria-labelledby="driver-links-title">
     <div class="mb-5"><p class="text-sm font-bold tracking-wide text-up">DRIVER ACCOUNT CONTROL</p><h1 id="driver-links-title" class="mt-2 text-2xl font-black">ยืนยันการผูกบัญชีพนักงานขับรถ</h1>
-        <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-600">เลือกบัญชี Driver และข้อมูลพนักงานขับรถที่ตรวจสอบตัวบุคคลแล้ว การผูกต้องทำโดย Admin หรือเจ้าหน้าที่รถ และบันทึกผู้ดำเนินการใน Audit Log</p></div>
+        <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-600">เลือกบัญชี Driver และข้อมูลพนักงานขับรถที่ตรวจสอบตัวบุคคลแล้ว การผูกต้องทำโดย Admin หรือเจ้าหน้าที่ และบันทึกผู้ดำเนินการใน Audit Log</p></div>
     <?php if ($notice): ?><p role="status" class="mb-4 rounded-xl border border-up-200 bg-up-50 p-4 text-sm text-up">บันทึกการผูกบัญชีแล้ว</p><?php endif; ?>
     <?php if ($error !== null): ?><p role="alert" class="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"><?= e($error) ?></p><?php endif; ?>
     <div class="grid gap-5 lg:grid-cols-2">

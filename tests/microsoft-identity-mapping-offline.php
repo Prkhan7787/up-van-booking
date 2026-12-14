@@ -36,10 +36,16 @@ final class MemoryMicrosoftUsers implements AdminUserRepository
     public function audit(int $actor,string $action,int $target,array $data):void{if($this->failAudit)throw new RuntimeException('fixture audit failure');$this->audits[]=[$actor,$action,$target,$data];}
     public function listUsers(string $s,string $r,int $p):array{throw new LogicException('not used');}
     public function activeAdminCount():int{throw new LogicException('not used');}
+    public function nonDeletedAdminCount():int{throw new LogicException('not used');}
+    public function lockDriverProfilesForUser(int $id):void{throw new LogicException('not used');}
+    public function hasUnfinishedWork(int $id):bool{throw new LogicException('not used');}
     public function createUser(string $u,?string $e,string $n,string $h,?string $nickname=null):int{throw new LogicException('must never create accounts');}
+    public function createOrLinkDriverProfile(int $id,string $code,string $name,?string $phone,int $actor):int{throw new LogicException('must never create driver profiles');}
     public function setRoles(int $id,array $roles):void{throw new LogicException('must never assign roles');}
     public function setStatus(int $id,bool $active):void{throw new LogicException('not used');}
     public function setPasswordHash(int $id,string $hash):void{throw new LogicException('not used');}
+    public function setDisplayName(int $id,string $expected,string $displayName):void{throw new LogicException('not used');}
+    public function softDeleteUser(int $id,int $actor,int $version):void{throw new LogicException('not used');}
 }
 $checks=0;
 $check=static function(bool $condition,string $label)use(&$checks):void{if(!$condition)throw new RuntimeException('FAIL '.$label);$checks++;};
@@ -84,7 +90,7 @@ $check($users->rows[2]['auth_version']===3,'unlink revokes existing sessions');
 $check($service->resolveIdentity($tid,$oid)===null,'unlinked identity denied');
 $check($users->rows[2]['roles']===['requester']&&count($users->rows)===4,'roles and account inventory unchanged');
 $routes=require dirname(__DIR__).'/routes/web.php';
-$check(($routes['GET /admin/users/microsoft'][2]??null)==='users.manage'&&($routes['POST /admin/users/microsoft'][2]??null)==='users.manage','both routes require Admin RBAC');
+$check(($routes['GET /admin/users/microsoft'][2]??null)==='users.microsoft.manage'&&($routes['POST /admin/users/microsoft'][2]??null)==='users.microsoft.manage','both routes require Admin Microsoft-management RBAC');
 $check(!isset($routes['GET /driver/register'])&&!isset($routes['POST /driver/register']),'public registration stays closed');
 $ids->missingTable=true;$_GET=['user_id'=>'2'];
 ob_start();try{$controller->index($admin);$body=ob_get_contents();}finally{ob_end_clean();}

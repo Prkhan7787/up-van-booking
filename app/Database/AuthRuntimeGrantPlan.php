@@ -7,7 +7,7 @@ final class AuthRuntimeGrantPlan
     public static function rules(): array
     {
         return ['database'=>[], 'tables'=>[
-            'users'=>['SELECT'=>['id','username','is_active','password_hash','auth_version'],'UPDATE'=>['password_hash']],
+            'users'=>['SELECT'=>['id','username','email','display_name','is_active','password_hash','auth_version'],'UPDATE'=>['password_hash']],
             'roles'=>['SELECT'=>['id','name']],
             'user_roles'=>['SELECT'=>['user_id','role_id']],
             // SELECT ... FOR UPDATE requires SELECT plus UPDATE, DELETE, or LOCK TABLES.
@@ -30,7 +30,7 @@ final class AuthRuntimeGrantPlan
         $schema = 'up_van_booking_test';
         $account = "'up_van_auth_test'@'127.0.0.1'";
         return [
-            "GRANT SELECT (`id`, `username`, `is_active`, `password_hash`, `auth_version`) ON `{$schema}`.`users` TO {$account}",
+            "GRANT SELECT (`id`, `username`, `email`, `display_name`, `is_active`, `password_hash`, `auth_version`) ON `{$schema}`.`users` TO {$account}",
             "GRANT UPDATE (`password_hash`) ON `{$schema}`.`users` TO {$account}",
             "GRANT SELECT (`id`, `name`) ON `{$schema}`.`roles` TO {$account}",
             "GRANT SELECT (`user_id`, `role_id`) ON `{$schema}`.`user_roles` TO {$account}",

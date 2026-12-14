@@ -46,6 +46,15 @@ function render(mode) {
     assert.equal(await page.getByRole('button', { name: 'ลบ', exact: true }).first().isDisabled(), true);
     assert.equal(await page.getByRole('link', { name: 'ดูรายละเอียด' }).first().getAttribute('href'), '/officer/booking-requests/detail?id=1');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.goto(render('officer-overview'));
+    const statusLabels = await page.locator('.dashboard-stat-label').allTextContents();
+    const resourceLabels = await page.locator('.dashboard-resource-card p').allTextContents();
+    assert.deepEqual(statusLabels, ['คำร้องทั้งหมด','อนุมัติแล้ว','รอตรวจสอบ','ไม่อนุมัติ'], 'status summary remains at ' + width + 'px');
+    assert.deepEqual(resourceLabels, ['รถตู้ที่เปิดใช้งาน','พนักงานขับรถที่เปิดใช้งาน'], 'resource summary remains at ' + width + 'px');
+    assert.equal(await page.locator('.dashboard-stat-card').count(),4);
+    assert.equal(await page.locator('.dashboard-resource-card').count(),2);
+    assert.equal(await page.locator('tbody tr').count(),5, 'full requests table remains below summary cards');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'summary cards fit at ' + width + 'px');
   }
 
   await page.setViewportSize({ width: 1440, height: 1000 });

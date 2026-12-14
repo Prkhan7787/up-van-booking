@@ -16,7 +16,9 @@ final class DriverScheduleController
     {
         try {
             $data = ($this->schedule ?? DriverFeatureFactory::schedule())->listing($actor);
-            View::renderWithWorkspaceLayout('driver/dashboard', ['pageTitle'=>'ภาพรวมพนักงานขับรถ','activeNav'=>'driver-dashboard','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'linked'=>$data['linked'],'assignmentCount'=>count($data['assignments'])]);
+            $allDrivers = $data['allDrivers'];
+            $dashboardTitle = $allDrivers ? 'ภาพรวมงานขับรถทั้งหมด' : 'ภาพรวมงานขับรถของฉัน';
+            View::renderWithWorkspaceLayout('driver/dashboard', ['pageTitle'=>$dashboardTitle,'activeNav'=>'driver-schedule','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'linked'=>$data['linked'],'allDrivers'=>$allDrivers,'assignmentCount'=>count($data['assignments'])]);
         } catch (\Throwable) { $this->unavailable(); }
     }
 

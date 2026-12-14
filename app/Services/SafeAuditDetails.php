@@ -12,11 +12,12 @@ final class SafeAuditDetails
         $out=[];
         if ($action==='admin.user.created') {
             $out['roles']=self::roles($metadata['roles'] ?? null);
-        } elseif (in_array($action,['admin.user.roles_changed','admin.user.status_changed'],true)) {
+        } elseif (in_array($action,['admin.user.roles_changed','admin.user.status_changed','admin.user.deleted'],true)) {
             foreach (['before','after'] as $key) {
                 $value=$metadata[$key] ?? null;
                 if (!is_array($value)) continue;
                 $out[$key]=['roles'=>self::roles($value['roles'] ?? null)];
+                if ($action==='admin.user.deleted' && $key==='after' && ($value['deleted'] ?? null)===true) $out[$key]['deleted']=true;
                 if (isset($value['active']) && is_bool($value['active'])) $out[$key]['active']=$value['active'];
             }
         }

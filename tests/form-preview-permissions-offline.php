@@ -2,6 +2,9 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/bootstrap/cli.php';
 require dirname(__DIR__).'/app/helpers.php';
+putenv('TEST_AUTH_EXECUTION_APPROVED=false');
+putenv('TEST_DB_EXECUTION_APPROVED=false');
+putenv('TEST_BOOKING_SUBMISSION_APPROVED=false');
 ob_start();
 
 function previewCheck(bool $condition,string $message):void {if(!$condition){fwrite(STDERR,"FAIL: $message\n");throw new RuntimeException($message);}echo "PASS: $message\n";}
@@ -15,7 +18,7 @@ function previewHtml(array $roles,array $query):string {
 $policy=new App\Services\AuthorizationPolicy();
 previewCheck($policy->allows(['requester'],'form.preview.view') && $policy->allows(['vehicle_officer'],'form.preview.view') && $policy->allows(['approver'],'form.preview.view') && $policy->allows(['admin'],'form.preview.view'),'all four known workspace roles can open the same authenticated A4 preview');
 previewCheck($policy->allows(['requester'],'form.preview.fields.edit') && $policy->allows(['vehicle_officer'],'form.preview.fields.edit') && $policy->allows(['approver'],'form.preview.fields.edit') && $policy->allows(['admin'],'form.preview.fields.edit'),'all authenticated roles can edit preview fields');
-previewCheck($policy->allows(['requester','vehicle_officer'],'form.vehicle_fields.edit') && !$policy->allows(['approver','admin'],'form.vehicle_fields.edit'),'existing vehicle workflow permissions remain unchanged outside Preview');
+previewCheck($policy->allows(['requester'],'form.vehicle_fields.edit') && $policy->allows(['vehicle_officer'],'form.vehicle_fields.edit') && $policy->allows(['approver'],'form.vehicle_fields.edit') && $policy->allows(['admin'],'form.vehicle_fields.edit') && $policy->allows(['driver'],'form.vehicle_fields.edit'),'all workspace and driver roles can edit vehicle fields in profile context');
 previewCheck(!$policy->allows(['requester','vehicle_officer'],'booking.decision') && !$policy->allows(['approver'],'booking.decision'),'Preview editing stays separate from real approval authority');
 previewCheck(!$policy->allows(['admin'],'booking.decision') && $policy->allows(['admin'],'booking.submit_own'),'Admin can submit their own request and cannot approve internally');
 
@@ -29,7 +32,7 @@ previewCheck(preg_match('/<input class="circle" id="approval-outcome-approved"[^
 previewCheck(preg_match('/id="approval-outcome-rejected"[^>]*checked/',$requester)===0,'Requester does not receive Section 3 fixture decisions');
 $approverSample=previewHtml(['approver'],['example'=>'rejected','approval_outcome'=>'approved','rejection_reason'=>'URL tamper']);
 previewCheck(preg_match('/id="approval-outcome-rejected"[^>]*checked/',$approverSample)===0 && preg_match('/id="approval-outcome-approved"[^>]*checked/',$approverSample)===0 && !str_contains($approverSample,'URL tamper'),'Director/Delegate sample decision remains fixture-owned and URL decision values are ignored');
-previewCheck(preg_match('/name="document_number_prefix"[^>]*readonly/',$requester)===1 && preg_match('/<input type="text" name="vehicle_registration"[^>]*readonly/',$requester)===0 && preg_match('/name="driver_signature"[^>]*readonly/',$requester)===1 && str_contains($requester,'action="/bookings/submit"') && preg_match('/<button[^>]*id="submit-booking-request"[^>]*disabled/',$requester)===1,'requester keeps A4 editing and has a disabled submit action while the write gate is closed');
+previewCheck(preg_match('/name="document_number_prefix"[^>]*readonly/',$requester)===1 && preg_match('/<input type="text" name="vehicle_registration"[^>]*readonly/',$requester)===0 && preg_match('/name="driver_signature"[^>]*readonly/',$requester)===1 && str_contains($requester,'action="/bookings/submit"') && preg_match('/<button[^>]*id="submit-booking-request"[^>]*disabled/',$requester)===1,'requester can edit request fields while document number and driver fields stay protected and submission stays disabled');
 
 $officer=previewHtml(['vehicle_officer'],['example'=>'blank']);
 previewCheck(preg_match('/<input type="text" name="vehicle_registration"[^>]*readonly/',$officer)===0 && preg_match('/<input type="text" name="requester_name"[^>]*readonly/',$officer)===0,'Vehicle Officer can edit request and Section 2 preview fields');
@@ -67,17 +70,30 @@ previewCheck(str_contains($script,'booking-field-invalid') && str_contains($scri
 
 echo "PASS: Role-aware A4 preview offline checks; no database connection.\n";
 
-$controller = new App\Controllers\FormPreviewController();
+$draftVehicleRepo=new class implements App\Modules\Booking\VehicleCalendarRepository {
+    public function activeVehicles():array{return [];}
+    public function activeDriverAccounts():array{return [['user_id'=>77,'display_name'=>'นาย คนขับทดสอบ']];}
+    public function activeAccountDisplayName(int $userId):?string{return null;}
+    public function activeVehicle(int $id):?array{return null;}
+    public function monthWindows(int $vehicleId,string $startUtc,string $endUtc):array{return ['pending'=>[],'confirmed'=>[]];}
+    public function available(int $vehicleId,App\Modules\Booking\BookingCalendarWindow $window):bool{return false;}
+    public function pending(int $vehicleId,App\Modules\Booking\BookingCalendarWindow $window):int{return 0;}
+};
+$draftController=new App\Controllers\FormPreviewController(new App\Modules\Booking\VehicleCalendarService($draftVehicleRepo));
 $owner = new App\Models\AuthenticatedPrincipal(42,1,['requester']);
 $_SESSION = ['csrf_token'=>str_repeat('a',64)];
-$_POST = ['_token'=>'invalid','draft_version'=>'0','requester_name'=>'Draft owner'];
-$controller->saveDraft($owner);
+$_POST = ['_token'=>'invalid','draft_version'=>'0','driver_user_id'=>'77','requester_name'=>'Draft owner'];
+$draftController->saveDraft($owner);
 previewCheck(http_response_code()===419 && !isset($_SESSION['request_form_draft']),'draft rejects missing CSRF without saving');
 $_POST['_token']=$_SESSION['csrf_token'];
+$_POST['travel_context']=['origin'=>'Campus','origin_lat'=>'19.031572','origin_lng'=>'99.893832','destination'=>'Lampang','destination_source'=>'search','destination_lat'=>'18.2888','destination_lng'=>'99.4921'];
 http_response_code(200);
-ob_start();$controller->saveDraft($owner);ob_end_clean();
-previewCheck($_SESSION['request_form_draft'][42]['version']===1,'draft saved for session owner');
-ob_start();$controller->saveDraft($owner);ob_end_clean();
+ob_start();$draftController->saveDraft($owner);ob_end_clean();
+previewCheck($_SESSION['request_form_draft'][42]['version']===1 && $_SESSION['request_form_draft'][42]['travel_context']['origin_lat']===19.031572 && $_SESSION['request_form_draft'][42]['driver_user_id']===77,'validated travel locations and selected driver are retained with the owner session draft');
+$_GET=['resume'=>'1'];ob_start();$draftController->index($owner);$resumedDraft=ob_get_clean();
+previewCheck(str_contains($resumedDraft,'name="travel_context[origin_lat]"') && str_contains($resumedDraft,'value="19.031572"'),'resuming a booking draft restores route context outside the visible A4 document');
+$_GET=[];
+ob_start();$draftController->saveDraft($owner);ob_end_clean();
 previewCheck(http_response_code()===409 && $_SESSION['request_form_draft'][42]['version']===1,'stale tab cannot overwrite draft');
 previewCheck(!isset($_SESSION['request_form_draft'][43]),'draft isolated by owner');
 $config = require dirname(__DIR__).'/config/integrations.php';

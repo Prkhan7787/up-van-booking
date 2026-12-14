@@ -30,7 +30,7 @@ final class BookingApprovalService
         }
 
         $this->repo->transaction(function () use ($actor, $id, $version, $post, $result): void {
-            $edit = BookingSubmissionService::editInTransaction($this->repo, $actor, $id, $version, $post, true);
+            $edit = BookingSubmissionService::editInTransaction($this->repo, $actor, $id, $version, $post, true, $result['approval_outcome']==='approved');
             $row = $this->lockedRow($id, $edit['version'], self::EDITABLE);
             $snapshot = json_decode($row['a4_request_data'], true, 32, JSON_THROW_ON_ERROR);
             $priorDraft = A4RequestSnapshot::section3($row['a4_request_data'], 'section3_draft');
@@ -51,10 +51,24 @@ final class BookingApprovalService
                 'revision'=>$revision, 'digest'=>$digest,
             ];
             $prepared = self::encodeSnapshot($snapshotData);
+            $finalStatus = 'closed_rejected';
+            if ($result['approval_outcome'] === 'approved') {
+                $driverUserId=A4RequestSnapshot::driverUserId($row['a4_request_data']??null);
+                if($driverUserId===null)throw new \DomainException('BOOKING_DRIVER_REQUIRED');
+                $driver=$this->repo->lockDriverUser($driverUserId);
+                if($driver===null)throw new \DomainException('BOOKING_DRIVER_UNAVAILABLE');
+                $start=$row['requested_start_at']??null;$end=$row['requested_end_at']??null;
+                if(!is_string($start)||!is_string($end)||$start>=$end)throw new \DomainException('BOOKING_DRIVER_SCHEDULE_REQUIRED');
+                if($this->repo->hasDriverConflict($driverUserId,$start,$end,$id))throw new \DomainException('BOOKING_DRIVER_WINDOW_CONFLICT');
+                $vehicleId=(int)($row['requested_vehicle_id']??0);
+                if($vehicleId<1)throw new \DomainException('BOOKING_VEHICLE_UNAVAILABLE');
+                $this->repo->createDriverAssignment($id,$vehicleId,(int)$driver['driver_id'],$start,$end,$actor->userId);
+                $state = $this->transition($actor, $state, 'awaiting_assignment');
+                $finalStatus='assigned';
+            }
             if (!$this->repo->publishOfficerResult($id, $actor->userId, $result['approval_outcome'])) {
                 throw new \DomainException('BOOKING_OFFICER_RESULT_ALREADY_PUBLISHED');
             }
-            $finalStatus = $result['approval_outcome'] === 'approved' ? 'awaiting_assignment' : 'closed_rejected';
             $after = $this->transition($actor, $state, $finalStatus, $prepared);
             $this->repo->auditOfficerResult($id, $actor->userId, $result['approval_outcome'], $after->version);
         });
@@ -117,10 +131,11 @@ final class BookingApprovalService
         });
     }
 
-    public function ownedList(AuthenticatedPrincipal $actor, int $page): array
+    public function ownedList(AuthenticatedPrincipal $actor, int $page, string $status='all'): array
     {
         $this->requirePermission($actor,'workspace.view');
-        return $this->repo->ownedList($actor->userId,26,($page-1)*25);
+        if(!in_array($status,['all','approved','rejected','pending'],true))$status='all';
+        return $this->repo->ownedList($actor->userId,26,($page-1)*25,$status);
     }
 
     public function ownedDetail(AuthenticatedPrincipal $actor, int $id): array

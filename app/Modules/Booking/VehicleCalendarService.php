@@ -15,6 +15,16 @@ final class VehicleCalendarService
     {
         $this->allow($actor);return $this->repo->activeVehicles();
     }
+    public function drivers(AuthenticatedPrincipal $actor): array
+    {
+        $this->allow($actor);return $this->repo->activeDriverAccounts();
+    }
+    public function accountDisplayName(AuthenticatedPrincipal $actor,int $userId): ?string
+    {
+        $this->allow($actor);
+        if($userId<1)throw new \InvalidArgumentException('USER_ID_INVALID');
+        return $this->repo->activeAccountDisplayName($userId);
+    }
     public function vehicle(AuthenticatedPrincipal $actor,int $id): array
     {
         $this->allow($actor);

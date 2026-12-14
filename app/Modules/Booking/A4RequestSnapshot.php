@@ -29,6 +29,50 @@ final class A4RequestSnapshot
         if(strlen($json)>100000)throw new \InvalidArgumentException('BOOKING_PAYLOAD_TOO_LARGE');
         return $json;
     }
+    /** Travel locations are metadata for the internal calculator and never enter the rendered A4 fields. */
+    public static function withTravelContext(string $json, array $context): string
+    {
+        $data=json_decode($json,true,32,JSON_THROW_ON_ERROR);
+        $validated=TravelSnapshot::requestContext($context);
+        if($validated===null)throw new \InvalidArgumentException('TRAVEL_CONTEXT_INVALID');
+        $data['travel_context']=$validated;
+        $encoded=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        if(strlen($encoded)>170000)throw new \InvalidArgumentException('BOOKING_PAYLOAD_TOO_LARGE');
+        return $encoded;
+    }
+    public static function travelContext(?string $json): ?array
+    {
+        if($json===null)return null;
+        try{$data=json_decode($json,true,32,JSON_THROW_ON_ERROR);}catch(\JsonException){return null;}
+        return is_array($data)&&is_array($data['travel_context']??null)
+            ?TravelSnapshot::requestContext($data['travel_context']):null;
+    }
+    public static function withRequesterName(string $json,string $name): string
+    {
+        if ($name==='' || !self::validDocumentText($name)) throw new \InvalidArgumentException('REQUESTER_NAME_INVALID');
+        $data=json_decode($json,true,32,JSON_THROW_ON_ERROR);
+        $data['fields']['requester_name']=$name;
+        $encoded=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        if(strlen($encoded)>170000)throw new \InvalidArgumentException('BOOKING_PAYLOAD_TOO_LARGE');
+        return $encoded;
+    }
+    public static function withDriverSelection(string $json,int $userId,string $name): string
+    {
+        if ($userId<1 || $name==='' || !self::validDocumentText($name)) throw new \InvalidArgumentException('DRIVER_SELECTION_INVALID');
+        $data=json_decode($json,true,32,JSON_THROW_ON_ERROR);
+        $data['driver_selection']=['user_id'=>$userId];
+        $data['fields']['driver_name']=$name;
+        $encoded=json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        if(strlen($encoded)>170000)throw new \InvalidArgumentException('BOOKING_PAYLOAD_TOO_LARGE');
+        return $encoded;
+    }
+    public static function driverUserId(?string $json): ?int
+    {
+        if($json===null)return null;
+        try{$data=json_decode($json,true,32,JSON_THROW_ON_ERROR);}catch(\JsonException){return null;}
+        $id=$data['driver_selection']['user_id']??null;
+        return is_int($id)&&$id>0?$id:null;
+    }
     public static function withSection3(?string $json, string $key, array $fields): string
     {
         if (!in_array($key, ['section3_draft', 'section3_decision', 'section3_officer_result'], true)) throw new \InvalidArgumentException('BOOKING_SNAPSHOT_KEY_INVALID');

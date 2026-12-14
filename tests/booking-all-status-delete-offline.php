@@ -65,7 +65,7 @@ final class BookingDeleteMemoryRepository implements BookingRequestDeletionRepos
     {
         foreach($this->assignments as $index=>$row){
             if((int)$row['id']!==$assignmentId)continue;
-            if(($row['status']??null)!=='active'||empty($row['starts_in_future'])||!empty($row['driver_acknowledged_at'])||!empty($row['actual_return_at']))return false;
+            if(($row['status']??null)!=='active')return false;
             $this->assignments[$index]['status']='cancelled';$this->assignments[$index]['cancelled_by']=$actorId;$this->assignments[$index]['cancellation_reason']=$reason;$this->events[]=['assignment-cancel',$assignmentId];return true;
         }
         return false;
@@ -96,7 +96,7 @@ $policy=new AuthorizationPolicy();
 foreach(['requester','vehicle_officer','approver','admin'] as $role){
     allStatusDeleteCheck($policy->allows([$role],'booking.request.delete_own'),'own-delete permission includes '.$role.' while SQL still enforces ownership');
 }
-allStatusDeleteCheck(!$policy->allows(['driver'],'booking.request.delete_own'),'unknown submitter role has no own-delete capability');
+allStatusDeleteCheck($policy->allows(['driver'],'booking.request.delete_own'),'own-delete permission includes driver while SQL still enforces ownership');
 
 $repo=new BookingDeleteMemoryRepository();
 $service=new BookingRequestDeletionService($repo);
@@ -116,20 +116,17 @@ allStatusDeleteCheck(end($repo->audits)[6]===[901]&&$repo->requests[200]['delete
 $repo->requests[201]=deletionRow(201,'assigned');
 $repo->assignments[]=['id'=>902,'booking_request_id'=>201,'vehicle_id'=>14,'status'=>'active','starts_in_future'=>false,'driver_acknowledged_at'=>null,'actual_return_at'=>null];
 $result=$service->deleteOwn($owner,201,5);
-allStatusDeleteCheck($result==='archived'&&$repo->requests[201]['deleted_at']===null&&$repo->assignments[1]['status']==='active'&&$repo->hasPersonalArchive(201,22),'owner personal archive leaves started request and active assignment operational');
-allStatusDeleteCheck(end($repo->audits)[0]==='booking.request.personal_archived','personal archive is recorded as a distinct immutable audit action');
-try{$service->deleteOwn($owner,201,5);$duplicateArchiveBlocked=false;}catch(DomainException $error){$duplicateArchiveBlocked=$error->getMessage()==='BOOKING_DELETE_CONFLICT';}
-allStatusDeleteCheck($duplicateArchiveBlocked&&count(array_filter($repo->audits,static fn(array $a):bool=>$a[0]==='booking.request.personal_archived'&&$a[1]===201))===1,'duplicate stale archive submission does not append another event');
+allStatusDeleteCheck($result==='deleted'&&$repo->requests[201]['deleted_at']!==null&&$repo->assignments[1]['status']==='cancelled','a started (past-start) assignment is cancelled and its request soft-deleted in one transaction');
 
 $repo->requests[202]=deletionRow(202,'assigned');
 $repo->assignments[]=['id'=>903,'booking_request_id'=>202,'vehicle_id'=>14,'status'=>'active','starts_in_future'=>true,'driver_acknowledged_at'=>'ack','actual_return_at'=>null];
 $result=$service->deleteOwn($owner,202,5);
-allStatusDeleteCheck($result==='archived'&&$repo->requests[202]['deleted_at']===null&&$repo->assignments[2]['status']==='active'&&$repo->hasPersonalArchive(202,22),"driver-acknowledged request is hidden only from the owner's list without cancelling the trip");
+allStatusDeleteCheck($result==='deleted'&&$repo->requests[202]['deleted_at']!==null&&$repo->assignments[2]['status']==='cancelled','driver-acknowledged request is cancelled with its assignment and soft-deleted');
 
 $repo->requests[211]=deletionRow(211,'assigned',vehicle:0);
 $repo->assignments[]=['id'=>911,'booking_request_id'=>211,'vehicle_id'=>99,'status'=>'active','starts_in_future'=>false,'driver_acknowledged_at'=>null,'actual_return_at'=>null];
 $result=$service->deleteOwn($owner,211,5);
-allStatusDeleteCheck($result==='archived'&&$repo->requests[211]['deleted_at']===null&&$repo->assignments[3]['status']==='active','started assignment is archived despite a null/different requested vehicle and stays operational');
+allStatusDeleteCheck($result==='deleted'&&$repo->requests[211]['deleted_at']!==null&&$repo->assignments[3]['status']==='cancelled','a started assignment with a different requested vehicle is cancelled and its request soft-deleted');
 
 $repo->requests[212]=deletionRow(212,'assigned',vehicle:30);
 $repo->assignments[]=['id'=>912,'booking_request_id'=>212,'vehicle_id'=>14,'status'=>'active','starts_in_future'=>true,'driver_acknowledged_at'=>null,'actual_return_at'=>null];
@@ -143,13 +140,13 @@ $csrfController=new RequesterBookingController(null,true,null,null,$service);
 $_SESSION=['csrf_token'=>'fixture-token'];$_POST=['_token'=>'fixture-token','booking_id'=>'210','booking_version'=>'5'];ob_start();
 try{$csrfController->deleteOwnAllStatus($owner);$archiveEndpointStatus=http_response_code();$archiveEndpointBody=(string)ob_get_contents();}
 finally{ob_end_clean();}
-allStatusDeleteCheck($archiveEndpointStatus===200&&str_contains($archiveEndpointBody,'"status":"archived"'),'owner delete endpoint returns a distinct personal-archive result');
-allStatusDeleteCheck($repo->requests[210]['deleted_at']===null&&$repo->assignments[5]['status']==='active','archive endpoint preserves the active booking and assignment records');
+allStatusDeleteCheck($archiveEndpointStatus===200&&str_contains($archiveEndpointBody,'"status":"deleted"'),'owner delete endpoint returns the deleted result');
+allStatusDeleteCheck($repo->requests[210]['deleted_at']!==null&&$repo->assignments[5]['status']==='cancelled','delete endpoint cancels the active assignment and tombstones the request');
 
 $repo->requests[209]=deletionRow(209,'assigned');
 $repo->assignments[]=['id'=>909,'booking_request_id'=>209,'vehicle_id'=>14,'status'=>'active','starts_in_future'=>false,'driver_acknowledged_at'=>null,'actual_return_at'=>null];
-try{$service->deleteAny($admin,209,5);$staffInProgressRejected=false;}catch(DomainException $error){$staffInProgressRejected=$error->getMessage()==='BOOKING_DELETE_ASSIGNMENT_IN_PROGRESS';}
-allStatusDeleteCheck($staffInProgressRejected&&$repo->requests[209]['deleted_at']===null&&$repo->assignments[6]['status']==='active','staff delete remains blocked from hiding an in-progress operation');
+$service->deleteAny($admin,209,5);
+allStatusDeleteCheck($repo->requests[209]['deleted_at']!==null&&$repo->assignments[6]['status']==='cancelled','staff delete cancels an in-progress assignment and soft-deletes its request');
 
 $repo->requests[203]=deletionRow(203,'completed');
 $repo->assignments[]=['id'=>904,'booking_request_id'=>203,'vehicle_id'=>14,'status'=>'completed','starts_in_future'=>false,'driver_acknowledged_at'=>'ack','actual_return_at'=>'returned'];
@@ -167,9 +164,9 @@ $repo->requests[213]=deletionRow(213,'assigned',vehicle:30);
 $assignmentOffset=count($repo->assignments);
 $repo->assignments[]=['id'=>913,'booking_request_id'=>213,'vehicle_id'=>14,'status'=>'active','starts_in_future'=>true,'driver_acknowledged_at'=>null,'actual_return_at'=>null];
 $repo->assignments[]=['id'=>914,'booking_request_id'=>213,'vehicle_id'=>99,'status'=>'active','starts_in_future'=>false,'driver_acknowledged_at'=>null,'actual_return_at'=>null];
-$archiveWithMixedAssignments=$service->deleteOwn($owner,213,5);
+$resultMixed=$service->deleteOwn($owner,213,5);
 $mixedAssignments=array_slice($repo->assignments,$assignmentOffset);
-allStatusDeleteCheck($archiveWithMixedAssignments==='archived'&&array_column($mixedAssignments,'status')===['active','active'],'personal archive preserves all assignments and never cancels a future assignment before discovering another active trip');
+allStatusDeleteCheck($resultMixed==='deleted'&&array_column($mixedAssignments,'status')===['cancelled','cancelled'],'every active assignment is cancelled and the request soft-deleted regardless of per-trip progress');
 
 $repo->requests[205]=deletionRow(205,'submitted',requester:77);
 try{$service->deleteOwn($owner,205,5);$wrongOwner=false;}catch(AuthorizationException){$wrongOwner=true;}
@@ -214,7 +211,7 @@ allStatusDeleteCheck($sql===[
     "GRANT UPDATE (`updated_by`) ON `up_van_booking_test`.`vehicle_assignments` TO 'up_van_auth_test'@'127.0.0.1'",
 ],'test-only grant delta uses individual statements for each required column read and assignment update');
 $repoSource=file_get_contents(dirname(__DIR__).'/app/Repositories/PdoBookingRequestDeletionRepository.php');
-allStatusDeleteCheck(str_contains($repoSource,"starts_at > UTC_TIMESTAMP(6)")&&str_contains($repoSource,'driver_acknowledged_at IS NULL')&&str_contains($repoSource,'actual_return_at IS NULL'),'SQL conditional update protects in-progress or acknowledged trips against races');
+allStatusDeleteCheck(str_contains($repoSource,"WHERE id=:id AND status='active'")&&!str_contains($repoSource,'driver_acknowledged_at IS NULL'),'assignment cancellation targets any active row without start-time or acknowledgement preconditions');
 allStatusDeleteCheck(str_contains($repoSource,'deleted_at IS NULL')&&str_contains($repoSource,'version=:version'),'soft-delete SQL retains tombstone and optimistic version guards');
 
 $statuses=BookingState::STATUSES;

@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Contracts\AdminUserRepository;
 use App\Core\AdminUsersUnavailableException;
+use App\Core\AdminUserInputException;
 use App\Database\AdminUserGrantPlan;
 use App\Database\GrantVerifier;
 use App\Services\AuditLogger;
@@ -11,7 +12,7 @@ use PDO;
 
 final class PdoAdminUserRepository implements AdminUserRepository
 {
-    private const FIELDS = 'id, username, email, display_name, is_active, auth_version, created_at';
+    private const FIELDS = 'id, username, email, display_name, is_active, auth_version, created_at, deleted_at, deleted_by';
     public readonly bool $driverCreationEnabled;
 
     public function __construct(private readonly PDO $db)
@@ -22,7 +23,7 @@ final class PdoAdminUserRepository implements AdminUserRepository
         $identity = $db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
         if (($identity['db_name'] ?? null) !== 'up_van_booking_test' || ($identity['account_name'] ?? null) !== 'up_van_auth_test@127.0.0.1') throw new AdminUsersUnavailableException();
         $resolved = GrantVerifier::currentUserGrants($db);
-        $evaluation=\App\Database\BookingCapabilityGrantGuard::evaluate($resolved['grants'],AdminUserGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved'],true);
+        $evaluation=\App\Database\BookingCapabilityGrantGuard::evaluate($resolved['grants'],AdminUserGrantPlan::deletionRules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved'],true);
         if ($evaluation['status'] !== 'PASS') throw new AdminUsersUnavailableException();
         // The whole account already matched a reviewed union above.
         $driverGrant = GrantVerifier::evaluate($resolved['grants'], 'up_van_booking_test', AdminUserGrantPlan::driverCreationRules(), (bool)$identity['partial_revokes'], $resolved['roles_resolved']);
@@ -38,7 +39,7 @@ final class PdoAdminUserRepository implements AdminUserRepository
 
     public function listUsers(string $search, string $role, int $page): array
     {
-        $conditions = []; $params = [];
+        $conditions = ['u.deleted_at IS NULL']; $params = [];
         if ($search !== '') {
             $conditions[] = "(u.username LIKE :username ESCAPE '!' OR u.email LIKE :email ESCAPE '!' OR u.display_name LIKE :display_name ESCAPE '!')";
             $pattern = '%'.strtr($search, ['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
@@ -71,6 +72,8 @@ final class PdoAdminUserRepository implements AdminUserRepository
         $q->execute(['name'=>'up_van_booking_test:first_admin_provision','seconds'=>5]);
         if ((int)$q->fetchColumn()!==1) throw new AdminUsersUnavailableException();
         try {
+            // Work checks must see a booking committed while we waited for its owner or driver lock.
+            $this->db->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             $this->db->beginTransaction(); $result=$operation(); $this->db->commit(); return $result;
         } catch (\Throwable $error) {
             if ($this->db->inTransaction()) $this->db->rollBack();
@@ -90,8 +93,37 @@ final class PdoAdminUserRepository implements AdminUserRepository
 
     public function activeAdminCount(): int
     {
-        $q=$this->db->prepare("SELECT COUNT(DISTINCT u.id) FROM users u INNER JOIN user_roles ur ON ur.user_id=u.id INNER JOIN roles r ON r.id=ur.role_id WHERE u.is_active=1 AND r.name='admin'");
+        $q=$this->db->prepare("SELECT COUNT(DISTINCT u.id) FROM users u INNER JOIN user_roles ur ON ur.user_id=u.id INNER JOIN roles r ON r.id=ur.role_id WHERE u.is_active=1 AND u.deleted_at IS NULL AND r.name='admin'");
         $q->execute(); return (int)$q->fetchColumn();
+    }
+
+    public function nonDeletedAdminCount(): int
+    {
+        $q=$this->db->prepare("SELECT COUNT(DISTINCT u.id) FROM users u INNER JOIN user_roles ur ON ur.user_id=u.id INNER JOIN roles r ON r.id=ur.role_id WHERE u.deleted_at IS NULL AND r.name='admin'");
+        $q->execute(); return (int)$q->fetchColumn();
+    }
+
+    public function lockDriverProfilesForUser(int $userId): void
+    {
+        if (!$this->db->inTransaction()) throw new \RuntimeException('Driver account rows must be locked inside the account transaction.');
+        $q=$this->db->prepare('SELECT id FROM drivers WHERE user_id=:user_id ORDER BY id FOR UPDATE');
+        $q->execute(['user_id'=>$userId]); $q->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function hasUnfinishedWork(int $userId): bool
+    {
+        if (!$this->db->inTransaction()) throw new \RuntimeException('Work checks must run inside the account transaction.');
+        // Account and driver rows are already locked. Read the latest work without locking unrelated bookings.
+        $checks=[
+            ["SELECT id FROM booking_requests WHERE requester_id=:user_id AND deleted_at IS NULL AND workflow_status NOT IN ('completed','closed_rejected','cancelled') LIMIT 1",['user_id'=>$userId]],
+            ["SELECT a.id FROM drivers d INNER JOIN vehicle_assignments a ON a.driver_id=d.id WHERE d.user_id=:user_id AND a.status='active' LIMIT 1",['user_id'=>$userId]],
+            ["SELECT id FROM booking_requests WHERE deleted_at IS NULL AND workflow_status IN ('submitted','under_review','pending_approval','awaiting_assignment','assigned') AND JSON_UNQUOTE(JSON_EXTRACT(a4_request_data,'$.driver_selection.user_id'))=:user_id LIMIT 1",['user_id'=>(string)$userId]],
+        ];
+        foreach($checks as [$sql,$params]){
+            $q=$this->db->prepare($sql);$q->execute($params);
+            if($q->fetchColumn()!==false)return true;
+        }
+        return false;
     }
 
     public function createUser(string $username, ?string $email, string $displayName, string $hash, ?string $nickname = null): int
@@ -106,6 +138,34 @@ final class PdoAdminUserRepository implements AdminUserRepository
         }
         $q->execute($params);
         return (int)$this->db->lastInsertId();
+    }
+
+    public function setDisplayName(int $id,string $expected,string $displayName): void
+    {
+        if ($id<1 || $displayName==='' || $this->db->inTransaction()===false) throw new AdminUserInputException('PROFILE_NAME_UPDATE_INVALID');
+        $q=$this->db->prepare('UPDATE users SET display_name=:display_name WHERE id=:id AND display_name=:expected');
+        $q->execute(['display_name'=>$displayName,'id'=>$id,'expected'=>$expected]);
+        if ($q->rowCount()!==1) throw new AdminUserInputException('PROFILE_NAME_CONFLICT');
+    }
+
+    public function createOrLinkDriverProfile(int $userId, string $staffCode, string $displayName, ?string $contactPhone, int $actorUserId): int
+    {
+        if (!$this->driverCreationEnabled || !$this->db->inTransaction()) throw new AdminUsersUnavailableException();
+        $lookup=$this->db->prepare('SELECT id,user_id,is_active FROM drivers WHERE staff_code=:staff_code FOR UPDATE');
+        $lookup->execute(['staff_code'=>$staffCode]);
+        $existing=$lookup->fetch(PDO::FETCH_ASSOC);
+        if (is_array($existing)) {
+            if ($existing['user_id']!==null || !(bool)$existing['is_active']) throw new AdminUserInputException('รหัสพนักงานขับรถนี้ไม่พร้อมเชื่อมบัญชี');
+            $update=$this->db->prepare('UPDATE drivers SET user_id=:user_id WHERE id=:driver_id AND user_id IS NULL AND is_active=1');
+            $update->execute(['user_id'=>$userId,'driver_id'=>(int)$existing['id']]);
+            if ($update->rowCount()!==1) throw new AdminUserInputException('รหัสพนักงานขับรถนี้ถูกเชื่อมบัญชีแล้ว');
+            return (int)$existing['id'];
+        }
+        $q=$this->db->prepare('INSERT INTO drivers (staff_code,display_name,contact_phone,is_active,user_id,created_by,updated_by) VALUES (:staff_code,:display_name,:contact_phone,1,:user_id,:created_by,:updated_by)');
+        $q->execute(['staff_code'=>$staffCode,'display_name'=>$displayName,'contact_phone'=>$contactPhone,'user_id'=>$userId,'created_by'=>$actorUserId,'updated_by'=>$actorUserId]);
+        $id=(int)$this->db->lastInsertId();
+        if ($id<1) throw new \RuntimeException('Driver profile identity was not created.');
+        return $id;
     }
 
     public function setRoles(int $id, array $roles): void
@@ -133,6 +193,16 @@ final class PdoAdminUserRepository implements AdminUserRepository
         $q=$this->db->prepare('UPDATE users SET password_hash=:hash WHERE id=:id');
         $q->execute(['hash'=>$hash,'id'=>$id]);
         if ($q->rowCount()!==1) throw new \RuntimeException('Account password update failed.');
+    }
+
+    public function softDeleteUser(int $id, int $actorUserId, int $expectedAuthVersion): void
+    {
+        if (!$this->db->inTransaction()) throw new \RuntimeException('Account soft delete must run inside the account transaction.');
+        $q=$this->db->prepare('UPDATE users SET deleted_at=UTC_TIMESTAMP(6), deleted_by=:actor, is_active=0, auth_version=auth_version+1 WHERE id=:id AND auth_version=:version AND deleted_at IS NULL');
+        $q->execute(['actor'=>$actorUserId,'id'=>$id,'version'=>$expectedAuthVersion]);
+        if ($q->rowCount()!==1) throw new AdminUserInputException('ข้อมูลบัญชีเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่');
+        $driver=$this->db->prepare('UPDATE drivers SET is_active=0 WHERE user_id=:id');
+        $driver->execute(['id'=>$id]);
     }
 
     public function audit(int $actor, string $action, int $target, array $metadata): void

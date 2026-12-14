@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '../..');
 const php = path.join(root, '.runtime', 'php84', 'php.exe');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'up-van-workspace-'));
 const cases = [
-  ['dashboard', 'render-ui-preview.php', 'dashboard-auth'],
+  ['booking-requests', 'render-booking-intake-fixture.php', 'officer-overview'],
   ['admin-users', 'render-admin-users-fixture.php', ''],
   ['system-logs', 'render-task05b-fixture.php', 'logs'],
   ['calendar', 'render-booking-calendar-fixture.php', 'requester'],
@@ -64,7 +64,7 @@ let browser;
         assert(layout.mainWidth >= 1000, `${name}: uses available desktop width: ${layout.mainWidth}`);
       }
       const nav = await page.locator('nav[aria-label="เมนูหลัก"] a').evaluateAll(links => links.map(a => a.getAttribute('href')));
-      assert(nav.includes('/') && nav.includes('/dashboard'), `${name}: top navigation preserved`);
+      assert(nav.includes('/') && !nav.includes('/dashboard'), `${name}: top navigation omits retired overview`);
       assert.equal(await page.locator('form[action="/logout"] input[name="_token"]').count(), 1,
         `${name}: authenticated logout remains available`);
     }

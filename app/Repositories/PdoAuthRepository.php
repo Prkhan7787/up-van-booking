@@ -21,11 +21,14 @@ final class PdoAuthRepository implements AuthRepository
 
     public function findLoginAccount(string $normalizedIdentifier): ?AuthAccount
     {
-        $query = $this->db->prepare('SELECT id, is_active, password_hash FROM users WHERE username = :username LIMIT 1');
-        $query->execute(['username'=>$normalizedIdentifier]);
+        $emailLogin = str_contains($normalizedIdentifier, '@');
+        $query = $this->db->prepare($emailLogin
+            ? 'SELECT id, is_active, password_hash, email FROM users WHERE email = :identifier LIMIT 1'
+            : 'SELECT id, is_active, password_hash, email FROM users WHERE email IS NULL AND username = :identifier LIMIT 1');
+        $query->execute(['identifier'=>$normalizedIdentifier]);
         $row = $query->fetch(PDO::FETCH_ASSOC);
         if (!is_array($row)) return null;
-        return new AuthAccount((int)$row['id'], (bool)$row['is_active'], is_string($row['password_hash']) ? $row['password_hash'] : null);
+        return new AuthAccount((int)$row['id'], (bool)$row['is_active'], is_string($row['password_hash']) ? $row['password_hash'] : null, $row['email'] === null);
     }
 
     public function loadAuthState(int $userId): ?AuthState

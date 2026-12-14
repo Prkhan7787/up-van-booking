@@ -23,23 +23,23 @@ final class BookingApprovalController
 
     public function index(AuthenticatedPrincipal $actor): void
     {
-        header('Location: /dashboard', true, 303);
+        header('Location: /officer/booking-requests', true, 303);
     }
 
     public function detail(AuthenticatedPrincipal $actor): void
     {
-        header('Location: /dashboard', true, 303);
+        header('Location: /officer/booking-requests', true, 303);
     }
 
     public function legacyIndex(): void
     {
-        header('Location: /dashboard', true, 303);
+        header('Location: /officer/booking-requests', true, 303);
     }
 
     public function legacyDetail(): void
     {
         $id = self::positiveInt($_GET['id'] ?? null);
-        header('Location: /dashboard', true, 303);
+        header('Location: /officer/booking-requests', true, 303);
     }
 
     public function myRequests(AuthenticatedPrincipal $actor): void
@@ -52,10 +52,12 @@ final class BookingApprovalController
             return;
         }
         $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>10000]]) ?: 1;
+        $statusFilter=$_GET['status']??'all';
+        if(!is_string($statusFilter)||!in_array($statusFilter,['all','approved','rejected','pending'],true))$statusFilter='all';
         $policy = new AuthorizationPolicy();
         $canDeleteOwnSubmitted = $policy->allows($actor->roles,'booking.submitted.delete_own');
         $canDeleteOwnAny = $policy->allows($actor->roles,'booking.request.delete_own');
-        $rows=$service->ownedList($actor,$page);
+        $rows=$service->ownedList($actor,$page,$statusFilter);
         $allStatusDeleteEnabled=$canDeleteOwnAny && BookingRuntimeFeature::allStatusDeleteService()!==null;
         $submittedDeleteEnabled=false;
         $deletableSubmittedIds=[];
@@ -71,7 +73,7 @@ final class BookingApprovalController
             }
         }
         View::renderWithWorkspaceLayout('booking/my-requests', $layout + [
-            'rows'=>$rows,'page'=>$page,
+            'rows'=>$rows,'page'=>$page,'statusFilter'=>$statusFilter,
             'csrfToken'=>Csrf::token(),
             'canDeleteOwnSubmitted'=>$canDeleteOwnSubmitted,
             'submittedDeleteEnabled'=>$submittedDeleteEnabled,
@@ -153,6 +155,10 @@ final class BookingApprovalController
                 'BOOKING_VEHICLE_UNAVAILABLE'=>'รถที่เลือกไม่พร้อมใช้งาน',
                 'BOOKING_VEHICLE_CAPACITY'=>'จำนวนผู้เดินทางเกินความจุรถ',
                 'BOOKING_WINDOW_CONFLICT'=>'ช่วงเวลาทับซ้อนกับคำร้องหรือการจัดรถอื่น',
+                'BOOKING_DRIVER_REQUIRED'=>'กรุณาเลือกพนักงานขับรถก่อนอนุมัติ',
+                'BOOKING_DRIVER_UNAVAILABLE'=>'พนักงานขับรถที่เลือกไม่มีบัญชีที่ใช้งานได้',
+                'BOOKING_DRIVER_WINDOW_CONFLICT'=>'พนักงานขับรถมีงานในช่วงเวลานี้แล้ว',
+                'BOOKING_DRIVER_SCHEDULE_REQUIRED'=>'คำร้องนี้ไม่มีช่วงเวลาเดินทางที่ใช้จัดงานได้',
                 default=>'คำร้องเปลี่ยนสถานะหรือถูกแก้ไขแล้ว กรุณาโหลดข้อมูลใหม่',
             };
             $this->json(409, $error->getMessage(), $message);

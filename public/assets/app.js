@@ -25,6 +25,40 @@ if (loginError && window.Swal) {
   });
 }
 
+if (document.body?.dataset.driverWelcome === 'true' && window.Swal) {
+  delete document.body.dataset.driverWelcome;
+  window.Swal.fire({
+    titleText: 'ยินดีต้อนรับ',
+    text: 'คุณสามารถตรวจสอบตารางงานขับรถ และรายละเอียดการเดินทางได้ที่นี่',
+    iconHtml: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h13a3 3 0 0 1 3 3v7H5a2 2 0 0 1-2-2V7Z"/><path d="M19 11h2l1 2v4h-3M3 11h16M7 17v2m10-2v2"/><circle cx="7" cy="17" r="1.5"/><circle cx="17" cy="17" r="1.5"/></svg>',
+    backdrop: 'rgba(242, 239, 244, 0.98)',
+    showCloseButton: true,
+    showCancelButton: true,
+    confirmButtonText: '<span class="driver-welcome-confirm-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M16 3v4M8 3v4M3.5 10h17"/></svg></span><span class="driver-welcome-confirm-label">ดูงานขับรถของฉัน</span><span class="driver-welcome-confirm-caption">ตรวจสอบงานและเส้นทางเดินรถ</span>',
+    cancelButtonText: 'เข้าสู่เว็บไซต์ตามปกติ',
+    buttonsStyling: false,
+    customClass: {
+      popup: 'driver-welcome-popup',
+      title: 'driver-welcome-title',
+      icon: 'driver-welcome-icon',
+      htmlContainer: 'driver-welcome-copy',
+      actions: 'driver-welcome-actions',
+      confirmButton: 'driver-welcome-confirm',
+      cancelButton: 'driver-welcome-cancel'
+    }
+  }).then(result => {
+    if (result.isConfirmed) window.location.assign('/driver/schedule');
+  });
+}
+
+// Keep the destructive control inert until its confirmation dialog is available.
+if (window.Swal) {
+  document.querySelectorAll('[data-account-delete-button]').forEach(button => {
+    button.addEventListener('click', () => button.form.requestSubmit());
+    button.disabled = false;
+  });
+}
+
 document.addEventListener('submit', async (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement) || !form.matches('[data-admin-confirm]')) return;
@@ -45,6 +79,10 @@ document.addEventListener('submit', async (event) => {
   form.dataset.adminPending = 'true';
   try {
     let confirmationText = 'ยืนยันการเปลี่ยนแปลงและบันทึกประวัติระบบ';
+    let confirmationTitle = form.dataset.adminConfirm;
+    let confirmationIcon = 'question';
+    let confirmLabel = 'ยืนยัน';
+    let confirmButtonClass = 'min-h-11 rounded-xl bg-up px-5 py-3 font-bold text-white';
     if (form.matches('[data-primary-role-editor]')) {
       const before = JSON.parse(form.dataset.originalRoles || '[]');
       const labels = JSON.parse(form.dataset.roleLabels || '{}');
@@ -56,16 +94,25 @@ document.addEventListener('submit', async (event) => {
       confirmationText = `สิทธิ์หลังบันทึก: ${names(after)}${removed.length ? ` · ถอดสิทธิ์: ${names(removed)}` : ' · คงสิทธิ์เดิมครบ'}`;
     }
     if (form.matches('[data-vehicle-action]')) confirmationText = 'ยืนยันรายการรถตู้ ระบบจะบันทึกประวัติการเปลี่ยนแปลง';
+    if (form.matches('[data-account-delete]')) {
+      if (!window.Swal) return;
+      const accountName = form.dataset.accountDeleteName || 'บัญชีที่เลือก';
+      confirmationTitle = 'ยืนยันลบบัญชี';
+      confirmationText = `ต้องการลบบัญชี “${accountName}” หรือไม่? บัญชีจะเข้าสู่ระบบและรับงานใหม่ไม่ได้ แต่ประวัติเดิมจะยังคงอยู่`;
+      confirmationIcon = 'warning';
+      confirmLabel = 'ลบบัญชี';
+      confirmButtonClass = 'min-h-11 rounded-xl bg-red-700 px-5 py-3 font-bold text-white hover:bg-red-800';
+    }
     const accepted = window.Swal
       ? (await Swal.fire({
-          title: form.dataset.adminConfirm,
+          titleText: confirmationTitle,
           text: form.matches('[data-account-create]')
             ? 'ยืนยันสร้างบัญชีพร้อมบทบาทที่เลือก ระบบจะบันทึกประวัติให้อัตโนมัติ'
             : confirmationText,
-          icon: 'question', showCancelButton: true,
-          confirmButtonText: 'ยืนยัน', cancelButtonText: 'ยกเลิก', buttonsStyling: false,
+          icon: confirmationIcon, showCancelButton: true, focusCancel: form.matches('[data-account-delete]'),
+          confirmButtonText: confirmLabel, cancelButtonText: 'ยกเลิก', buttonsStyling: false,
           customClass: {
-            confirmButton: 'min-h-11 rounded-xl bg-up px-5 py-3 font-bold text-white',
+            confirmButton: confirmButtonClass,
             cancelButton: 'ml-2 min-h-11 rounded-xl border border-slate-300 bg-white px-5 py-3 font-bold text-slate-700',
           },
         })).isConfirmed
@@ -167,6 +214,8 @@ document.addEventListener('click', async (event) => {
   }
 });
 
+document.querySelector('[data-print-driver-document]')?.addEventListener('click', () => window.print());
+
 const calendarMonth = document.querySelector('[data-calendar-month]');
 const calendarMonthForm = document.querySelector('#calendar-month-form');
 if (calendarMonth instanceof HTMLInputElement && calendarMonthForm instanceof HTMLFormElement) {
@@ -189,6 +238,25 @@ if (vehicleFilter instanceof HTMLFormElement) {
 }
 
 const bookingFormLink = document.querySelector('[data-booking-form-link]');
+const calendarDriver = document.querySelector('[data-calendar-driver]');
+if (calendarDriver instanceof HTMLSelectElement) {
+  calendarDriver.addEventListener('change', () => {
+    document.querySelectorAll('[data-preserve-driver]').forEach((input) => {
+      if (input instanceof HTMLInputElement) input.value = calendarDriver.value;
+    });
+    const currentUrl = new URL(window.location.href);
+    if (calendarDriver.value) currentUrl.searchParams.set('driver_user_id', calendarDriver.value);
+    else currentUrl.searchParams.delete('driver_user_id');
+    window.history.replaceState(null, '', currentUrl);
+    document.querySelectorAll('a[data-calendar-day], a[aria-label="เดือนก่อนหน้า"], a[aria-label="เดือนถัดไป"]').forEach((link) => {
+      if (!(link instanceof HTMLAnchorElement)) return;
+      const targetUrl = new URL(link.href, window.location.href);
+      if (calendarDriver.value) targetUrl.searchParams.set('driver_user_id', calendarDriver.value);
+      else targetUrl.searchParams.delete('driver_user_id');
+      link.href = targetUrl.pathname + targetUrl.search + targetUrl.hash;
+    });
+  });
+}
 
 document.addEventListener('click', (event) => {
   const dayLink = event.target instanceof Element ? event.target.closest('[data-calendar-day]') : null;
@@ -263,12 +331,12 @@ document.querySelectorAll('[data-date-display]').forEach((display) => {
     for(let i=0;i<42;i++){let yy=y,mm=m,dd=i-first+1,out=false;if(dd<1){dd=prev+dd;mm--;out=true;if(mm<0){mm=11;yy--;}}else if(dd>count){dd-=count;mm++;out=true;if(mm>11){mm=0;yy++;}}
       const date=isoOf(yy,mm,dd),b=document.createElement('button');b.type='button';b.className='custom-date-picker__day';b.textContent=String(dd);b.dataset.dateIso=date;b.setAttribute('role','gridcell');
       if(out)b.classList.add('is-outside-month');if(draft===date){b.classList.add('is-selected');b.setAttribute('aria-selected','true');}if(date===today)b.classList.add('is-today');if(date<minimum()){b.disabled=true;b.classList.add('is-disabled');}buttons.push(b);}daysEl.replaceChildren(...buttons);};
-  const position=()=>{if(!dialog.open)return;const r=display.getBoundingClientRect(),p=dialog.getBoundingClientRect(),g=8,below=innerHeight-r.bottom-g,above=r.top-g,constrained=above<p.height&&below<p.height;dialog.classList.toggle('is-constrained',constrained);dialog.classList.toggle('is-above',constrained?above>=below:below<p.height);dialog.classList.toggle('is-right-aligned',r.left+p.width>innerWidth-g);};
+  const position=(keepBelow=false)=>{if(!dialog.open)return;const gap=8;let anchor=display.getBoundingClientRect(),popup=dialog.getBoundingClientRect();if(keepBelow){const needed=Math.max(0,popup.height-(innerHeight-anchor.bottom-gap));if(needed>0)window.scrollBy(0,needed);anchor=display.getBoundingClientRect();popup=dialog.getBoundingClientRect();}const below=innerHeight-anchor.bottom-gap,above=anchor.top-gap,openAbove=!keepBelow&&below<popup.height&&above>=popup.height,constrained=below<popup.height&&!openAbove;dialog.classList.toggle('is-constrained',constrained);dialog.classList.toggle('is-above',openAbove);dialog.classList.toggle('is-right-aligned',anchor.left+popup.width>innerWidth-gap);};
   const sync=()=>{const iso=parseDmyDate(display.value.trim());if(iso&&iso<today){display.setCustomValidity('ไม่สามารถเลือกวันที่ผ่านมาแล้วเพื่อจองรถตู้ได้');value.value='';picker.value='';if(display.name==='start_date_display'){const ev=bookingFormLink?.elements.namedItem('end_date'),ed=bookingFormLink?.elements.namedItem('end_date_display'),ep=bookingFormLink?.querySelector('[name="end_date"] + [data-date-picker]');if(ev instanceof HTMLInputElement)ev.value='';if(ed instanceof HTMLInputElement)ed.value='';if(ep instanceof HTMLInputElement)ep.value='';}bookingFormLink?.dispatchEvent(new Event('booking-selection-change'));return;}
     value.value=iso;picker.value=iso;if(iso){const p=parts(iso);display.value=`${String(p.d).padStart(2,'0')}/${String(p.m+1).padStart(2,'0')}/${p.y+543}`;}if(value.name==='start_date'&&bookingFormLink instanceof HTMLFormElement){const ep=bookingFormLink.querySelector('[name="end_date"] + [data-date-picker]');if(ep instanceof HTMLInputElement)ep.min=iso||today;refreshBookingDateRangeError(bookingFormLink);}
     display.setCustomValidity(display.value===''||iso?'':'กรุณากรอกวันที่รูปแบบ dd/mm/yyyy เช่น 19/11/2026');refreshBookingDateRangeError(bookingFormLink);bookingFormLink?.dispatchEvent(new Event('booking-selection-change'));};
   picker.min=display.name==='start_date_display'?today:minimum();
-  const open=()=>{const s=parts(value.value);draft=value.value;y=s?.y||todayP.y;m=s?.m??todayP.m;render();if(!dialog.open)dialog.show();position();};
+  const open=()=>{const s=parts(value.value);draft=value.value;y=s?.y||todayP.y;m=s?.m??todayP.m;render();if(!dialog.open)dialog.show();position(true);};
   const trigger=document.createElement('button');trigger.type='button';trigger.className='custom-date-picker__trigger';trigger.setAttribute('aria-label','เลือกวันที่');trigger.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></svg>';
   group.classList.add('custom-date-picker__field');display.classList.add('custom-date-picker__input');display.after(trigger);display.after(dialog);display.addEventListener('input',sync);display.addEventListener('change',sync);display.addEventListener('click',open);trigger.addEventListener('click',open);
   display.addEventListener('keydown',(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});
@@ -279,7 +347,7 @@ document.querySelectorAll('[data-date-display]').forEach((display) => {
     else if(b.matches('[data-date-confirm]')){const p=parts(draft);display.value=p?`${String(p.d).padStart(2,'0')}/${String(p.m+1).padStart(2,'0')}/${p.y+543}`:'';sync();dialog.close();display.focus();}
     else if(b.hasAttribute('data-date-iso')&&!b.disabled){draft=b.dataset.dateIso;render();}});
   document.addEventListener('pointerdown',(e)=>{if(dialog.open&&!dialog.contains(e.target)&&e.target!==display)dialog.close();});
-  window.addEventListener('resize',position);window.addEventListener('scroll',position,true);sync();
+  window.addEventListener('resize',()=>position());window.addEventListener('scroll',()=>position(),true);sync();
 });
 document.querySelectorAll('[data-time-display]').forEach((display) => {
   if (!(display instanceof HTMLInputElement)) return;
@@ -314,27 +382,30 @@ document.querySelectorAll('[data-time-display]').forEach((display) => {
     button.setAttribute('aria-selected', String(selected)); button.classList.toggle('is-selected', selected);
     if (selected) button.scrollIntoView({ block: 'nearest' });
   });
-  const positionPicker = () => {
+  const positionPicker = (keepBelow = false) => {
     if (!dialog.open) return;
-    const anchor = display.getBoundingClientRect();
-    const popup = dialog.getBoundingClientRect();
     const margin = 8;
+    let anchor = display.getBoundingClientRect();
+    let popup = dialog.getBoundingClientRect();
+    if (keepBelow) {
+      const needed = Math.max(0, popup.height - (window.innerHeight - anchor.bottom - margin));
+      if (needed > 0) window.scrollBy(0, needed);
+      anchor = display.getBoundingClientRect();
+      popup = dialog.getBoundingClientRect();
+    }
     const below = window.innerHeight - anchor.bottom - margin;
     const above = anchor.top - margin;
-    const overlapsOtherTimeField = Array.from(document.querySelectorAll('[data-time-display]')).some((other) => {
-      if (other === display) return false;
-      const rect = other.getBoundingClientRect();
-      return anchor.left < rect.right && anchor.right > rect.left && anchor.bottom + 6 < rect.bottom && anchor.bottom + 6 + popup.height > rect.top;
-    });
-    const openAbove = above >= popup.height && (below < popup.height || above > below || overlapsOtherTimeField);
+    const openAbove = !keepBelow && below < popup.height && above >= popup.height;
+    const constrained = below < popup.height && !openAbove;
     dialog.classList.toggle('is-above', openAbove);
+    dialog.classList.toggle('is-constrained', constrained);
     dialog.classList.toggle('is-right-aligned', anchor.left + popup.width > window.innerWidth - margin);
   };
   const openPicker = () => {
     const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(display.value) ? display.value : '08:00';
     [h, m] = time.split(':').map(Number); mark();
     if (!dialog.open) dialog.show();
-    positionPicker();
+    positionPicker(true);
   };
   const trigger = document.createElement('button');
   trigger.type = 'button'; trigger.className = 'custom-time-picker__trigger'; trigger.setAttribute('aria-label', 'Open time picker');
@@ -357,9 +428,9 @@ document.querySelectorAll('[data-time-display]').forEach((display) => {
     if (!dialog.open || dialog.contains(event.target) || display.contains(event.target) || trigger.contains(event.target)) return;
     dialog.close();
   });
-  window.addEventListener('resize', positionPicker);
-  window.addEventListener('scroll', positionPicker, true);
-  dialog.addEventListener('close', () => { dialog.classList.remove('is-above', 'is-right-aligned'); });
+  window.addEventListener('resize', () => positionPicker());
+  window.addEventListener('scroll', () => positionPicker(), true);
+  dialog.addEventListener('close', () => { dialog.classList.remove('is-above', 'is-constrained', 'is-right-aligned'); });
   sync();
 });
 
@@ -395,9 +466,37 @@ if (bookingFormLink instanceof HTMLFormElement) {
     if (start !== null && end !== null && end <= start) return '\u0e27\u0e31\u0e19\u0e41\u0e25\u0e30\u0e40\u0e27\u0e25\u0e32\u0e2a\u0e34\u0e49\u0e19\u0e2a\u0e38\u0e14\u0e15\u0e49\u0e2d\u0e07\u0e21\u0e32\u0e01\u0e01\u0e27\u0e48\u0e32\u0e27\u0e31\u0e19\u0e41\u0e25\u0e30\u0e40\u0e27\u0e25\u0e32\u0e40\u0e23\u0e34\u0e48\u0e21\u0e15\u0e49\u0e19';
     return '';
   };
+  const overlapError = 'รถคันนี้มีคำร้องในช่วงเวลาที่เลือก กรุณาเลือกช่วงเวลาอื่น';
+  const availabilityUnavailableError = 'ตรวจสอบช่วงเวลาการจองไม่ได้ กรุณาลองใหม่อีกครั้ง';
+  let availabilityState = 'idle';
+  let availabilityKey = '';
+  let verifiedAvailabilityKey = '';
+  let availabilityRequestId = 0;
+  let availabilityTimer = 0;
+  let availabilityAbort = null;
+  const currentSelectionKey = () => {
+    const vehicle = bookingFormLink.elements.namedItem('vehicle_id');
+    const driver = bookingFormLink.elements.namedItem('driver_user_id');
+    const startDate = bookingFormLink.elements.namedItem('start_date');
+    const startTime = bookingFormLink.elements.namedItem('start_time');
+    const endDate = bookingFormLink.elements.namedItem('end_date');
+    const endTime = bookingFormLink.elements.namedItem('end_time');
+    const today = bookingFormLink.dataset.calendarToday || '';
+    if (!(vehicle instanceof HTMLInputElement) || !/^\d+$/.test(vehicle.value)
+      || !(driver instanceof HTMLSelectElement) || !/^\d+$/.test(driver.value)
+      || !(startDate instanceof HTMLInputElement) || !(startTime instanceof HTMLInputElement)
+      || !(endDate instanceof HTMLInputElement) || !(endTime instanceof HTMLInputElement)
+      || !/^\d{4}-\d{2}-\d{2}$/.test(startDate.value) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate.value)
+      || startDate.value < today || endDate.value < today
+      || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime.value) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(endTime.value)
+      || `${startDate.value}T${startTime.value}` >= `${endDate.value}T${endTime.value}`
+      || windowValidationError(startDate, startTime, endDate, endTime)) return '';
+    return [vehicle.value, driver.value, `${startDate.value}T${startTime.value}`, `${endDate.value}T${endTime.value}`].join('|');
+  };
   const refreshSubmitState = () => {
     if (!(submitButton instanceof HTMLButtonElement)) return;
     const vehicle = bookingFormLink.elements.namedItem('vehicle_id');
+    const driver = bookingFormLink.elements.namedItem('driver_user_id');
     const startDate = bookingFormLink.elements.namedItem('start_date');
     const startTime = bookingFormLink.elements.namedItem('start_time');
     const endDate = bookingFormLink.elements.namedItem('end_date');
@@ -410,19 +509,58 @@ if (bookingFormLink instanceof HTMLFormElement) {
       && endDate instanceof HTMLInputElement && endTime instanceof HTMLInputElement
       && `${startDate.value}T${startTime.value}` < `${endDate.value}T${endTime.value}`;
     const windowError = windowValidationError(startDate, startTime, endDate, endTime);
+    const selectionKey = currentSelectionKey();
+    if (selectionKey !== availabilityKey) {
+      availabilityKey = selectionKey;
+      verifiedAvailabilityKey = '';
+      availabilityRequestId += 1;
+      if (availabilityTimer) window.clearTimeout(availabilityTimer);
+      if (availabilityAbort) availabilityAbort.abort();
+      availabilityAbort = null;
+      if (!selectionKey) availabilityState = 'idle';
+      else {
+        availabilityState = 'pending';
+        const requestId = availabilityRequestId;
+        availabilityTimer = window.setTimeout(async () => {
+          const [vehicleId, driverUserId, start, end] = selectionKey.split('|');
+          const query = new URLSearchParams({ vehicle_id: vehicleId, driver_user_id: driverUserId, start, end });
+          const controller = new AbortController();
+          availabilityAbort = controller;
+          try {
+            const response = await fetch(`/bookings/calendar/availability?${query.toString()}`, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal });
+            if (!response.ok) throw new Error('availability unavailable');
+            const result = await response.json();
+            if (requestId !== availabilityRequestId || currentSelectionKey() !== selectionKey) return;
+            availabilityState = result?.available === true ? 'available' : 'conflict';
+            verifiedAvailabilityKey = selectionKey;
+            refreshSubmitState();
+          } catch {
+            if (requestId !== availabilityRequestId || currentSelectionKey() !== selectionKey) return;
+            availabilityState = 'error';
+            verifiedAvailabilityKey = selectionKey;
+            refreshSubmitState();
+          }
+        }, 180);
+      }
+    }
+    const availabilityError = verifiedAvailabilityKey === selectionKey && availabilityState === 'conflict'
+      ? overlapError : verifiedAvailabilityKey === selectionKey && availabilityState === 'error' ? availabilityUnavailableError : '';
     const errorBox = bookingFormLink.querySelector('[data-booking-selection-error]');
     if (errorBox instanceof HTMLElement) {
-      errorBox.textContent = windowError;
-      errorBox.hidden = !windowError;
+      errorBox.textContent = windowError || availabilityError;
+      errorBox.hidden = !windowError && !availabilityError;
     }
+    const availabilityOk = selectionKey !== '' && availabilityState === 'available' && verifiedAvailabilityKey === selectionKey;
     submitButton.disabled = !canSubmit || Boolean(windowError) || !(vehicle instanceof HTMLInputElement) || !/^\d+$/.test(vehicle.value)
+      || !(driver instanceof HTMLSelectElement) || !/^\d+$/.test(driver.value)
       || !(startDate instanceof HTMLInputElement) || !(endDate instanceof HTMLInputElement)
       || !(startTime instanceof HTMLInputElement) || !(endTime instanceof HTMLInputElement)
-      || !dateOk(startDate.value) || !dateOk(endDate.value) || !dateOrdered || !timeOk(startTime.value) || !timeOk(endTime.value) || !ordered;
+      || !dateOk(startDate.value) || !dateOk(endDate.value) || !dateOrdered || !timeOk(startTime.value) || !timeOk(endTime.value) || !ordered || !availabilityOk;
     if (advanceWarning instanceof HTMLElement && startDate instanceof HTMLInputElement) advanceWarning.hidden = !isUnderFiveWeekdays(startDate.value, today);
     if (disabledReason instanceof HTMLElement) disabledReason.textContent = !canSubmit ? 'บทบาทนี้ไม่มีสิทธิ์เข้าดูหน้าแผนที่' : !(vehicle instanceof HTMLInputElement) ? 'ยังไม่มีรถตู้ที่เลือกได้' : !dateOk(startDate?.value) || !dateOk(endDate?.value) ? 'กรุณาเลือกวันที่ไม่ย้อนหลังจากวันนี้' : !timeOk(startTime?.value) || !timeOk(endTime?.value) ? 'กรุณาเลือกเวลาเริ่มและเวลาสิ้นสุด' : !ordered ? 'วันเวลาสิ้นสุดต้องอยู่หลังวันเวลาเริ่ม' : '';
   };
   bookingFormLink.addEventListener('booking-selection-change', refreshSubmitState);
+  bookingFormLink.elements.namedItem('driver_user_id')?.addEventListener('change', refreshSubmitState);
   bookingFormLink.querySelectorAll('[data-date-display],[data-time-display]').forEach((input) => input.addEventListener('input', refreshSubmitState));
   refreshSubmitState();
   bookingFormLink.addEventListener('submit', (event) => {
@@ -434,12 +572,14 @@ if (bookingFormLink instanceof HTMLFormElement) {
     const endDate = bookingFormLink.elements.namedItem('end_date');
     const endTime = bookingFormLink.elements.namedItem('end_time');
     const vehicleId = bookingFormLink.elements.namedItem('vehicle_id');
+    const driverId = bookingFormLink.elements.namedItem('driver_user_id');
     const start = bookingFormLink.querySelector('[data-booking-start]');
     const end = bookingFormLink.querySelector('[data-booking-end]');
     const error = bookingFormLink.querySelector('[data-booking-selection-error]');
     if (!(startDate instanceof HTMLInputElement) || !(startTime instanceof HTMLInputElement)
       || !(endDate instanceof HTMLInputElement) || !(endTime instanceof HTMLInputElement)
       || !(vehicleId instanceof HTMLInputElement) || !(start instanceof HTMLInputElement)
+      || !(driverId instanceof HTMLSelectElement)
       || !(end instanceof HTMLInputElement) || !(error instanceof HTMLElement)) return;
     error.hidden = true;
     error.textContent = '';
@@ -449,6 +589,7 @@ if (bookingFormLink instanceof HTMLFormElement) {
     const today = bookingFormLink.dataset.calendarToday || '';
     const localDateTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
     if (!vehicleId.value || !/^\d+$/.test(vehicleId.value)) error.textContent = 'กรุณาเลือกรถตู้ที่พร้อมใช้งาน';
+    else if (!/^\d+$/.test(driverId.value)) error.textContent = 'กรุณาเลือกพนักงานขับรถ';
     else if (windowValidationError(startDate, startTime, endDate, endTime)) error.textContent = windowValidationError(startDate, startTime, endDate, endTime);
 else if (!today || startDate.value < today || endDate.value < today) error.textContent ='ไม่สามารถเลือกวันที่ผ่านมาแล้วเพื่อจองรถตู้ได้';
     else if (endDate.value < startDate.value) error.textContent = 'วันสิ้นสุดต้องไม่น้อยกว่าวันเริ่ม';
@@ -458,9 +599,137 @@ else if (!today || startDate.value < today || endDate.value < today) error.textC
       event.preventDefault();
       return;
     }
+    const selectionKey = currentSelectionKey();
+    if (!selectionKey || availabilityState !== 'available' || verifiedAvailabilityKey !== selectionKey) {
+      event.preventDefault();
+      if (selectionKey && verifiedAvailabilityKey === selectionKey && (availabilityState === 'conflict' || availabilityState === 'error')) {
+        error.textContent = availabilityState === 'conflict' ? overlapError : availabilityUnavailableError;
+        error.hidden = false;
+      }
+      refreshSubmitState();
+      return;
+    }
     start.value = startValue;
     end.value = endValue;
   });
+}
+
+const calendarTimePopup = document.querySelector('[data-calendar-time-popup]');
+if (calendarTimePopup instanceof HTMLElement) {
+  const popupDate = calendarTimePopup.querySelector('[data-calendar-time-popup-date]');
+  const popupItems = calendarTimePopup.querySelector('[data-calendar-time-popup-items]');
+  const popupColors = new Set(['bg-yellow-500', 'bg-green-600', 'bg-red-600']);
+  let activeCalendarDay = null;
+  let hidePopupTimer = 0;
+  let longPressTimer = 0;
+  let pointerStart = null;
+  let longPressHandled = false;
+  let suppressCalendarClick = false;
+  let suppressClickTimer = 0;
+  if (calendarTimePopup.parentElement !== document.body) document.body.append(calendarTimePopup);
+  const hidePopup = () => {
+    calendarTimePopup.hidden = true;
+    activeCalendarDay = null;
+  };
+  const schedulePopupHide = () => {
+    window.clearTimeout(hidePopupTimer);
+    hidePopupTimer = window.setTimeout(() => {
+      if (!calendarTimePopup.matches(':hover')) hidePopup();
+    }, 160);
+  };
+  const positionPopup = (day) => {
+    const bounds = day.getBoundingClientRect();
+    const margin = 8;
+    calendarTimePopup.style.left = `${margin}px`;
+    calendarTimePopup.style.top = `${margin}px`;
+    const popupBounds = calendarTimePopup.getBoundingClientRect();
+    const left = Math.max(margin, Math.min(bounds.left, window.innerWidth - popupBounds.width - margin));
+    let top = bounds.bottom + margin;
+    if (top + popupBounds.height > window.innerHeight - margin) top = bounds.top - popupBounds.height - margin;
+    top = Math.max(margin, Math.min(top, window.innerHeight - popupBounds.height - margin));
+    calendarTimePopup.style.left = `${left}px`;
+    calendarTimePopup.style.top = `${top}px`;
+  };
+  const showPopup = (day) => {
+    if (!(popupDate instanceof HTMLElement) || !(popupItems instanceof HTMLElement)) return false;
+    let events;
+    try { events = JSON.parse(day.dataset.calendarRequests || '[]'); } catch { return false; }
+    if (!Array.isArray(events) || events.length === 0) return false;
+    const dayDate = day.dataset.calendarDay || '';
+    const date = new Date(`${dayDate}T12:00:00+07:00`);
+    if (!Number.isFinite(date.getTime())) return false;
+    popupDate.textContent = new Intl.DateTimeFormat('th-TH-u-ca-buddhist', {
+      day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok'
+    }).format(date);
+    popupItems.replaceChildren();
+    for (const event of events) {
+      if (!event || !popupColors.has(event.color) || !/^\d{2}:\d{2}$/.test(event.start || '') || !/^\d{2}:\d{2}$/.test(event.end || '')) continue;
+      const row = document.createElement('div');
+      row.className = 'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm';
+      const dot = document.createElement('span');
+      dot.className = `size-2 shrink-0 rounded-full ${event.color}`;
+      dot.setAttribute('aria-hidden', 'true');
+      const interval = document.createElement('span');
+      interval.textContent = `${event.start}–${event.end} น.`;
+      row.append(dot, interval);
+      popupItems.append(row);
+    }
+    if (!popupItems.childElementCount) return false;
+    activeCalendarDay = day;
+    calendarTimePopup.hidden = false;
+    positionPopup(day);
+    return true;
+  };
+  document.querySelectorAll('[data-calendar-day]').forEach((day) => {
+    day.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse' && showPopup(day)) window.clearTimeout(hidePopupTimer);
+    });
+    day.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'mouse') schedulePopupHide();
+    });
+    day.addEventListener('focus', () => showPopup(day));
+    day.addEventListener('blur', schedulePopupHide);
+    day.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'touch') return;
+      window.clearTimeout(longPressTimer);
+      longPressHandled = false;
+      pointerStart = { x: event.clientX, y: event.clientY };
+      longPressTimer = window.setTimeout(() => {
+        longPressHandled = showPopup(day);
+        if (longPressHandled) {
+          suppressCalendarClick = true;
+          window.clearTimeout(suppressClickTimer);
+          suppressClickTimer = window.setTimeout(() => { suppressCalendarClick = false; }, 1200);
+        }
+      }, 550);
+    });
+    day.addEventListener('pointermove', (event) => {
+      if (!pointerStart || event.pointerType !== 'touch') return;
+      if (Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 12) window.clearTimeout(longPressTimer);
+    });
+    const endTouchPress = () => {
+      window.clearTimeout(longPressTimer);
+      pointerStart = null;
+    };
+    day.addEventListener('pointerup', endTouchPress);
+    day.addEventListener('pointercancel', endTouchPress);
+    day.addEventListener('contextmenu', (event) => { if (longPressHandled) event.preventDefault(); });
+  });
+  calendarTimePopup.addEventListener('pointerenter', () => window.clearTimeout(hidePopupTimer));
+  calendarTimePopup.addEventListener('pointerleave', schedulePopupHide);
+  document.addEventListener('click', (event) => {
+    if (suppressCalendarClick && activeCalendarDay && event.target instanceof Node && activeCalendarDay.contains(event.target)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressCalendarClick = false;
+      window.clearTimeout(suppressClickTimer);
+      return;
+    }
+    if (activeCalendarDay && event.target instanceof Node && !activeCalendarDay.contains(event.target) && !calendarTimePopup.contains(event.target)) hidePopup();
+  }, true);
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') hidePopup(); });
+  window.addEventListener('resize', () => { if (activeCalendarDay) positionPopup(activeCalendarDay); });
+  window.addEventListener('scroll', () => { if (activeCalendarDay) positionPopup(activeCalendarDay); }, true);
 }
 
 document.addEventListener('input', (event) => {
@@ -470,6 +739,31 @@ document.addEventListener('input', (event) => {
       if (input instanceof HTMLInputElement) input.setCustomValidity('');
     }
   }
+});
+
+document.addEventListener('change', (event) => {
+  const target = event.target;
+  if (target instanceof HTMLSelectElement && target.matches('[data-officer-status-filter], [data-request-status-filter]')) target.form?.requestSubmit();
+  if (!(target instanceof HTMLSelectElement) || !target.matches('[data-login-type]')) return;
+  const form = target.form;
+  if (!(form instanceof HTMLFormElement) || !form.matches('[data-account-create]')) return;
+  const identityType = form.querySelector('[data-login-type]')?.value || 'email';
+  const phoneMode = identityType === 'phone';
+  form.querySelectorAll('[data-login-email-only]').forEach(group => { group.hidden = phoneMode; });
+  form.querySelectorAll('[data-email-login-field]').forEach(field => {
+    field.disabled = phoneMode;
+    field.required = !phoneMode;
+  });
+  form.querySelectorAll('[data-login-phone-only]').forEach(group => { group.hidden = !phoneMode; });
+  form.querySelectorAll('[data-phone-login-field]').forEach(field => {
+    field.disabled = !phoneMode;
+    field.required = phoneMode;
+  });
+});
+
+document.querySelectorAll('form[data-account-create]').forEach(form => {
+  const type = form.querySelector('[data-login-type]');
+  if (type instanceof HTMLSelectElement) type.dispatchEvent(new Event('change', { bubbles: true }));
 });
 
 const adminNotice = document.querySelector('[data-admin-notice="success"]');
@@ -483,3 +777,22 @@ if (vehicleError && window.Swal) {
   Swal.fire({ title: 'บันทึกไม่สำเร็จ', text: vehicleError.textContent.trim(), icon: 'error', confirmButtonText: 'รับทราบ', buttonsStyling: false,
     customClass: { confirmButton: 'min-h-11 rounded-xl bg-up px-5 py-3 font-bold text-white' } });
 }
+
+document.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const trigger = event.target.closest('[data-home-guide]');
+  if (!(trigger instanceof HTMLButtonElement) || !window.Swal) return;
+  window.Swal.fire({
+    titleText: trigger.dataset.guideTitle || 'วิธีการใช้งาน',
+    text: trigger.dataset.guideDescription || '',
+    icon: 'info',
+    confirmButtonText: 'เข้าใจแล้ว',
+    buttonsStyling: false,
+    customClass: {
+      popup: 'home-guide-popup',
+      title: 'home-guide-popup-title',
+      htmlContainer: 'home-guide-popup-copy',
+      confirmButton: 'min-h-11 rounded-xl bg-up px-5 py-3 font-bold text-white'
+    }
+  });
+});

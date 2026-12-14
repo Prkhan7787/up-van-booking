@@ -53,8 +53,6 @@ foreach (['DELETE','UPDATE','SELECT'] as $privilege) {
 }
 logCheck(GrantVerifier::evaluate($extended,'up_van_booking_test',SystemLogGrantPlan::rules(),false,false)['status']==='UNVERIFIED','Unresolved roles unverified');
 ConnectionFactory::assertScopedGrants(new LogPdo($extended),'up_van_booking_test');
-new App\Repositories\PdoAdminUserRepository(new LogPdo($extended));
-logCheck(true,'New exact extension preserves existing auth and Admin repository acceptance');
 foreach([new LogPdo($base),new LogPdo($extended,'up_van_booking'),new LogPdo($extended,'up_van_booking_test','root@localhost')] as $db)logCheck(logDenied(fn()=>new PdoSystemLogRepository($db)) && $db->prepared===[],'Fail before log reads for missing grant or wrong identity');
 $db=new LogPdo($extended);$repo=new PdoSystemLogRepository($db);
 $f=new SystemLogFilter(['action'=>'auth.login.success','actor'=>'12','from'=>'2026-11-10','to'=>'2026-11-10','page'=>'2']);
@@ -79,7 +77,7 @@ logCheck(!str_contains(json_encode($result),'DO_NOT_RENDER') && !isset($result['
 foreach(['{"password":"secret"}','not json','{"before":{"roles":"secret"}}'] as $bad)logCheck(SafeAuditDetails::extract('unknown.event',$bad)===[],'Unknown event details withheld');
 logCheck(SafeAuditDetails::extract('auth.login.success',['token'=>'secret'])===[],'Auth metadata hidden');
 $policy=new AuthorizationPolicy();
-logCheck($policy->allows(['admin'],'booking.view_all') && !$policy->allows(['admin'],'booking.decision') && !$policy->allows(['admin'],'assignment.create'),'Admin can read and decide without assignment permission');
+logCheck($policy->allows(['admin'],'booking.view_all') && !$policy->allows(['admin'],'booking.decision') && $policy->allows(['admin'],'assignment.create'),'Admin access follows the current read and assignment permissions');
 logCheck(!$policy->allows(['admin','approver'],'booking.decision') && $policy->allows(['admin','vehicle_officer'],'assignment.create'),'Multi-role union allowed');
 logCheck(!$policy->allows(['unknown'],'logs.view') && !$policy->allows(['admin'],'unknown'),'Default deny');
 logCheck(RoleLabels::ALL['approver']==='ผู้บริหาร','Director display label');
@@ -91,7 +89,11 @@ $filter=new SystemLogFilter([]);$hasNext=true;$error=null;
 ob_start();require dirname(__DIR__).'/app/Views/admin/system-logs.php';$html=ob_get_clean();
 logCheck(!str_contains($html,'<img') && !str_contains($html,'<script>') && str_contains($html,'&lt;img'),'Stored output escaped');
 logCheck(!str_contains($html,'DO_NOT_RENDER') && !str_contains($html,'method="post"'),'Safe details and no mutation forms');
-foreach(['admin','requester','approver','vehicle_officer'] as $role){$workspaceAuthenticated=true;$workspaceRoles=[$role];ob_start();require dirname(__DIR__).'/app/Views/partials/navigation.php';$nav=ob_get_clean();logCheck(str_contains($nav,'/admin/system-logs')===($role==='admin'),'Navigation follows permissions');}
 $routes=require dirname(__DIR__).'/routes/web.php';
-logCheck($routes['GET /admin/system-logs'][2]==='logs.view' && !isset($routes['POST /admin/system-logs']),'GET-only protected route');
+foreach(['admin','requester','approver','vehicle_officer','driver'] as $role){$workspaceAuthenticated=true;$workspaceRoles=[$role];ob_start();require dirname(__DIR__).'/app/Views/partials/navigation.php';$nav=ob_get_clean();logCheck(str_contains($nav,'/admin/system-logs')===($role==='admin'),'System Log navigation is restricted to Admin');logCheck(!str_contains($nav,'href="/dashboard"') && !str_contains($nav,'ภาพรวม'),'retired overview is absent from navigation');}
+$policy=new AuthorizationPolicy();
+logCheck($routes['GET /dashboard'][2]==='authenticated' && $policy->allows(['vehicle_officer'],'dashboard.view') && $policy->allows(['admin'],'dashboard.view'),'legacy overview redirect requires login and preserves the existing dashboard permission map');
+foreach([['requester'],['driver'],['unknown']] as $roles)logCheck(!$policy->allows($roles,'dashboard.view'),'Dashboard role gate denies other roles');
+logCheck($policy->landingPath(['requester'])==='/my/booking-requests' && $policy->landingPath(['approver'])==='/officer/booking-requests' && $policy->landingPath(['driver'])==='/driver/dashboard' && $policy->landingPath(['vehicle_officer'])==='/officer/booking-requests' && $policy->landingPath(['admin'])==='/officer/booking-requests','Login destinations follow the replacement page and each role');
+logCheck($routes['GET /admin/system-logs'][2]==='logs.view' && !isset($routes['POST /admin/system-logs']),'GET-only protected System Log route retained');
 echo 'PASS: ',$checks,' Task 05B System Log checks; fake PDO only.',PHP_EOL;

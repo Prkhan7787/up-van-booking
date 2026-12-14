@@ -7,8 +7,9 @@ use App\Core\View;
 use App\Models\AuthenticatedPrincipal;
 use App\Modules\Booking\RequesterA4Presenter;
 use App\Modules\Booking\RequesterDraftService;
+use App\Modules\Booking\A4RequestSnapshot;
 use App\Modules\Booking\BookingRequestDeletionService;
-use App\Modules\Booking\BookingCalendarWindow;
+use App\Modules\Booking\BookingSubmissionService;
 use App\Modules\Booking\BangchakPriceFeed;
 use App\Modules\Booking\RoadRouteGeometry;
 use App\Modules\Booking\VehicleCalendarService;
@@ -24,7 +25,7 @@ use App\Core\ErrorReporter;
 final class RequesterBookingController
 {
     private const TRAVEL_ORIGIN='สถาบันนวัตกรรมการเรียนรู้ มหาวิทยาลัยพะเยา';
-    public function __construct(private readonly ?RequesterDraftService $drafts=null,private readonly bool $runtimeReadsEnabled=false,private readonly ?VehicleCalendarService $vehicleCalendar=null,private readonly ?RoadRouteGeometry $routeGeometry=null,private readonly ?BookingRequestDeletionService $allStatusDeleteService=null) {}
+    public function __construct(private readonly ?RequesterDraftService $drafts=null,private readonly bool $runtimeReadsEnabled=false,private readonly ?VehicleCalendarService $vehicleCalendar=null,private readonly ?RoadRouteGeometry $routeGeometry=null,private readonly ?BookingRequestDeletionService $allStatusDeleteService=null,private readonly ?BookingSubmissionService $travelEstimateRequests=null) {}
     public function calendarRouteGeometry(AuthenticatedPrincipal $actor): void
     {
         if (!(new AuthorizationPolicy())->allows($actor->roles,'calendar.view')) throw new AuthorizationException();
@@ -41,18 +42,66 @@ final class RequesterBookingController
     public function travelEstimate(AuthenticatedPrincipal $actor): void
     {
         if (!(new AuthorizationPolicy())->allows($actor->roles,'travel_estimate.view')) throw new AuthorizationException();
-        $selection=null;$selectedVehicle=null;$error=null;
-        if ($_GET !== []) try {
-            $selection=BookingCalendarWindow::fromTravelQuery($_GET);
-            if (substr($selection->startLocal,0,10)<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Bangkok')))->format('Y-m-d')) throw new \InvalidArgumentException('BOOKING_DATE_IN_PAST');
-            $raw=$_GET['vehicle_id'] ?? null;
-            if (!is_string($raw) || !ctype_digit($raw) || strlen($raw)>10 || (int)$raw<1) throw new \InvalidArgumentException();
-            $vehicleService=$this->vehicleCalendar ?? VehicleCalendarFactory::create();
-            $selectedVehicle=$vehicleService->vehicle($actor,(int)$raw);
-        } catch (\InvalidArgumentException) {http_response_code(422);$error='รถหรือช่วงวันเวลาไม่ถูกต้อง';}
-        catch (\Throwable) {http_response_code(503);$error='ยังอ่านข้อมูลรถจากฐานทดสอบไม่ได้';}
-        $policy=new AuthorizationPolicy();
-        View::renderWithWorkspaceLayout('booking/travel-estimate',self::layout($actor,'แผนที่และคำนวณค่าเดินทาง')+['selection'=>$selection,'selectedVehicle'=>$selectedVehicle,'travelError'=>$error,'originLabel'=>self::TRAVEL_ORIGIN,'canPrepareBooking'=>$policy->allows($actor->roles,'booking.submit_own'),'canOpenBookingForm'=>$selection!==null && $selectedVehicle!==null && $policy->allows($actor->roles,'travel_estimate.view')]);
+        $requests=[];$selectedRequest=null;$selectedVehicle=null;$error=null;$routeData=null;
+        try {
+            $service=$this->travelEstimateRequests ?? BookingRuntimeFeature::officerService();
+            if($service===null)throw new RequesterBookingUnavailableException();
+            $requests=$service->travelEstimateRequests($actor);
+            foreach($requests as &$row){
+                $snapshot=A4RequestSnapshot::restore($row['a4_request_data']??null);
+                $row['start_local']=self::travelLocal((string)($row['requested_start_at']??'')) ?: self::snapshotTravelTime($snapshot,'departure');
+                $row['end_local']=self::travelLocal((string)($row['requested_end_at']??'')) ?: self::snapshotTravelTime($snapshot,'return');
+            }
+            unset($row);
+            if(isset($_GET['request_id'])){
+                $raw=$_GET['request_id'];
+                if(!is_string($raw)||!ctype_digit($raw)||strlen($raw)>10||(int)$raw<1){http_response_code(422);$error='รหัสคำร้องไม่ถูกต้อง';}
+                else {
+                    $selectedRequest=$service->travelEstimateRequest($actor,(int)$raw);
+                    if($selectedRequest===null){http_response_code(404);$error='ไม่พบคำร้องที่ใช้งานได้ หรือคำร้องถูกลบแล้ว';}
+                    else {
+                        $snapshot=A4RequestSnapshot::restore($selectedRequest['a4_request_data']??null);
+                        $selectedRequest['start_local']=self::travelLocal((string)($selectedRequest['requested_start_at']??'')) ?: self::snapshotTravelTime($snapshot,'departure');
+                        $selectedRequest['end_local']=self::travelLocal((string)($selectedRequest['requested_end_at']??'')) ?: self::snapshotTravelTime($snapshot,'return');
+                        $travelContext=A4RequestSnapshot::travelContext($selectedRequest['a4_request_data']??null);
+                        if($travelContext!==null){
+                            $routeData=[
+                                'origin'=>['lat'=>$travelContext['origin_lat'],'lng'=>$travelContext['origin_lng'],'label'=>$travelContext['origin']],
+                                'destination'=>['lat'=>$travelContext['destination_lat'],'lng'=>$travelContext['destination_lng'],'label'=>$travelContext['destination']],
+                            ];
+                            $selectedRequest['travel_origin_label']=$travelContext['origin'];
+                            $selectedRequest['travel_destination_label']=$travelContext['destination'];
+                        }
+                        $vehicleId=(int)($selectedRequest['requested_vehicle_id']??0);
+                        if($vehicleId>0){
+                            try{$selectedVehicle=($this->vehicleCalendar??VehicleCalendarFactory::create())->vehicle($actor,$vehicleId);}
+                            catch(\InvalidArgumentException){$error='รถที่ผูกกับคำร้องไม่มีข้อมูลพร้อมใช้งาน จึงยังคำนวณค่าเดินทางไม่ได้';}
+                        }
+                        // Never substitute a guessed campus point or geocoder result for missing request data.
+                    }
+                }
+            }
+        } catch(RequesterBookingUnavailableException){http_response_code(503);$error='ระบบอ่านรายการคำร้องสำหรับคำนวณยังไม่พร้อมใช้งาน';}
+        catch(\Throwable){http_response_code(503);$error='ยังอ่านรายการคำร้องจากฐานทดสอบไม่ได้';}
+        $routeMissing=$selectedRequest!==null&&$routeData===null;
+        View::renderWithWorkspaceLayout('booking/travel-estimate',self::layout($actor,'แผนที่และคำนวณค่าเดินทาง')+[
+            'requests'=>$requests,'selectedRequest'=>$selectedRequest,'selectedVehicle'=>$selectedVehicle,
+            'travelError'=>$error,'routeData'=>$routeData,'routeMissing'=>$routeMissing,
+        ]);
+    }
+
+    private static function travelLocal(string $utc): string
+    {
+        if(!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D',$utc))return '';
+        $date=\DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',$utc,new \DateTimeZone('UTC'));
+        return $date===false?'':$date->setTimezone(new \DateTimeZone('Asia/Bangkok'))->format('Y-m-d H:i');
+    }
+    private static function snapshotTravelTime(array $fields,string $prefix): string
+    {
+        $date=trim((string)($fields[$prefix.'_date']??''));$time=trim((string)($fields[$prefix.'_time']??''));
+        if($date===''&&$time==='')return '';
+        if(strlen($date)>80||!preg_match('/\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z/D',$time))return '';
+        return trim($date.' '.$time);
     }
     public function fuelPrices(AuthenticatedPrincipal $actor): void
     {
@@ -191,16 +240,11 @@ final class RequesterBookingController
                 $this->mutationJson(503,['status'=>'error','code'=>'BOOKING_ALL_STATUS_DELETE_GATE_CLOSED','message'=>'การลบทุกสถานะยังไม่พร้อมใช้งาน']); return;
             }
             $result=$service->deleteOwn($actor,$id,$version);
-            $this->mutationJson(200,['status'=>$result,'message'=>$result==='archived'
-                ? 'นำคำร้องออกจากรายการส่วนตัวแล้ว งานยังคงอยู่ในรายการปฏิบัติงานของเจ้าหน้าที่'
-                : 'ลบคำร้องแล้ว']);
+            $this->mutationJson(200,['status'=>$result,'message'=>'ลบคำร้องแล้ว']);
         } catch (AuthorizationException) {
             $this->mutationJson(403,['status'=>'error','code'=>'FORBIDDEN','message'=>'ไม่พบคำร้องที่คุณมีสิทธิ์จัดการ']);
         } catch (\DomainException $error) {
-            $message=$error->getMessage()==='BOOKING_DELETE_ASSIGNMENT_IN_PROGRESS'
-                ? 'คำร้องนี้มีการเดินทางที่เริ่มแล้วหรือคนขับรับทราบ จึงยังลบไม่ได้'
-                : 'คำร้องเปลี่ยนแปลงแล้ว กรุณาโหลดรายการใหม่';
-            $this->mutationJson(409,['status'=>'error','code'=>$error->getMessage(),'message'=>$message]);
+            $this->mutationJson(409,['status'=>'error','code'=>$error->getMessage(),'message'=>'คำร้องเปลี่ยนแปลงแล้ว กรุณาโหลดรายการใหม่']);
         } catch (\Throwable $error) {
             ErrorReporter::report($error);
             $this->mutationJson(503,['status'=>'error','code'=>'BOOKING_DELETE_UNAVAILABLE','message'=>'ระบบยังไม่พร้อมลบคำร้อง']);
@@ -223,6 +267,20 @@ final class RequesterBookingController
     public function document(AuthenticatedPrincipal $actor): void
     {
         $policy=new AuthorizationPolicy();
+        if ($policy->allows($actor->roles,'travel_estimate.view')) {
+            $id=self::positive($_GET['id'] ?? null);
+            try {
+                $service=$this->travelEstimateRequests ?? BookingRuntimeFeature::officerService();
+                if($service===null)throw new RequesterBookingUnavailableException();
+                $row=$service->travelEstimateRequest($actor,$id);
+                if($row===null)throw new AuthorizationException();
+            } catch (RequesterBookingUnavailableException) {
+                $this->unavailable($actor);
+                return;
+            }
+            View::render('form-preview',['formData'=>RequesterA4Presenter::formData($row),'example'=>'','documentMode'=>true,'sharedRow'=>$row,'documentBack'=>'/bookings/travel-estimate?request_id='.$id]);
+            return;
+        }
         if (!$policy->allows($actor->roles,'booking.view_own') && !$policy->allows($actor->roles,'booking.view_all')) throw new AuthorizationException();
         $id=self::positive($_GET['id'] ?? null);
         try {$drafts=$this->reader();} catch (RequesterBookingUnavailableException) {$this->unavailable($actor);return;}

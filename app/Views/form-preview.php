@@ -32,7 +32,33 @@ $output = static function (string $name, string $label, string $width = '') use 
 $previewField = static function (string $name, string $label, string $width = '', string $inputmode = 'text') use ($field,$output,$documentMode,$officerEditMode): void {
     if (!$documentMode) $field($name,$label,$width,$inputmode,$officerEditMode); else $output($name,$label,$width);
 };
-$vehicleField = static function (string $name, string $label, string $width = '', string $inputmode = 'text') use ($field,$output,$canEditVehicle,$documentMode,$workflowMode): void {
+$vehicleField = static function (string $name, string $label, string $width = '', string $inputmode = 'text') use ($field,$output,$canEditVehicle,$documentMode,$workflowMode,$officerEditMode,$driverAccounts,$selectedDriverId,$formData): void {
+    if ($name === 'driver_name' && $officerEditMode) {
+        $currentDriverName = (string)($formData['driver_name'] ?? '');
+        foreach (($driverAccounts ?? []) as $driverAccount) {
+            if ((int)($driverAccount['user_id'] ?? 0) === (int)($selectedDriverId ?? 0)) {
+                $currentDriverName = (string)$driverAccount['display_name'];
+                break;
+            }
+        }
+        if ($currentDriverName === '' && empty($driverAccounts)) $currentDriverName = 'ไม่มีบัญชีพนักงานขับรถที่เปิดใช้งาน';
+        ?>
+        <span class="field officer-driver-field" data-officer-driver-field>
+            <button type="button" class="officer-driver-trigger" data-officer-driver-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="เลือกพนักงานขับรถ">
+                <span data-officer-driver-name><?= e($currentDriverName !== '' ? $currentDriverName : 'เลือกพนักงานขับรถ') ?></span>
+            </button>
+            <input type="hidden" name="driver_name" value="<?= e($currentDriverName) ?>" data-officer-driver-name-input>
+            <span class="print-value" data-officer-driver-print aria-hidden="true"><?= e($currentDriverName) ?></span>
+            <div class="officer-driver-popover" data-officer-driver-popover role="listbox" aria-label="บัญชีพนักงานขับรถ" hidden>
+                <?php foreach (($driverAccounts ?? []) as $driverAccount): $driverId=(int)$driverAccount['user_id']; $driverName=(string)$driverAccount['display_name']; ?>
+                    <button type="button" role="option" class="officer-driver-option" data-officer-driver-option data-driver-user-id="<?= e((string)$driverId) ?>" data-driver-name="<?= e($driverName) ?>" aria-selected="<?= $driverId===(int)($selectedDriverId ?? 0) ? 'true' : 'false' ?>"><?= e($driverName) ?></button>
+                <?php endforeach; ?>
+                <?php if (empty($driverAccounts)): ?><span class="officer-driver-empty" role="status">ไม่มีบัญชีพนักงานขับรถที่เปิดใช้งาน</span><?php endif; ?>
+            </div>
+        </span>
+        <?php
+        return;
+    }
     if (!$documentMode && ($canEditVehicle)) $field($name,$label,$width,$inputmode,true); else $output($name,$label,$width);
 };
 $approvalField = static function (string $name, string $label, string $width = '', bool $required = false, string $extraAttribute = '') use ($field,$output,$canEditSection3,$documentMode,$approvalFormAttribute,$officerEditMode,$directorDraftMode): void {
@@ -74,17 +100,17 @@ $hasOfficerResult = isset($sharedRow['a4_request_data'])
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= $workflowMode ? 'ใบขออนุญาตใช้รถตู้' : 'ต้นแบบใบขออนุญาตใช้รถตู้' ?> | UP Van Booking</title>
     <link rel="icon" href="/assets/form-preview-icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/assets/form-preview.css?v=section3-alignment-2">
+    <link rel="stylesheet" href="/assets/form-preview.css?v=<?= $officerEditMode ? 'officer-driver-popover-1' : 'section3-alignment-2' ?>">
     <link rel="stylesheet" href="/assets/sweetalert2.min.css">
     <script src="/assets/html2pdf.bundle.min.js" defer></script>
     <script src="/assets/document-workflow.js" defer></script>
-    <script src="/assets/form-preview.js?v=form-submit-validation-2" defer></script>
+    <script src="/assets/form-preview.js?v=<?= $officerEditMode ? 'officer-driver-popover-1' : 'form-submit-validation-2' ?>" defer></script>
     <script src="/assets/sweetalert2.min.js" defer></script>
 </head>
-<body data-form-state="<?= $exampleReadOnly ? 'sample-readonly' : 'editable' ?>">
+<body data-form-state="<?= $exampleReadOnly ? 'sample-readonly' : 'editable' ?>" data-officer-driver-edit="<?= $officerEditMode ? 'true' : 'false' ?>">
 <?php if ($workflowMode): ?>
-<nav class="preview-tools" aria-label="เครื่องมือเอกสาร"><a href="<?= e($documentBack ?? '/dashboard') ?>">กลับหน้าระบบ</a><button type="button" id="download-document">ดาวน์โหลด PDF</button><button type="button" id="print-document">พิมพ์ A4</button></nav>
-<?php if ($officerEditMode): ?><p class="prototype-notice" role="status">เจ้าหน้าที่ตรวจรายละเอียดและบันทึกผลคำร้อง</p><?php else: ?>
+<nav class="preview-tools" aria-label="เครื่องมือเอกสาร"><a href="<?= e($documentBack ?? '/') ?>">กลับหน้าระบบ</a><button type="button" id="download-document">ดาวน์โหลด PDF</button><button type="button" id="print-document">พิมพ์ A4</button></nav>
+<?php if ($officerEditMode): ?><p class="prototype-notice" role="status" data-officer-driver-save-status>เจ้าหน้าที่ตรวจรายละเอียดและบันทึกผลคำร้อง</p><?php else: ?>
 <p class="prototype-notice">เอกสารจากข้อมูลคำขอ</p>
 <?php endif; ?>
 <?php if ($adminDraftMode): ?><p class="prototype-notice">ส่วนที่ 3 สำหรับผู้ดูแลระบบเป็นฉบับร่าง ผลจริงบันทึกโดยผู้บริหารหรือผู้รับมอบอำนาจ</p><?php endif; ?>
@@ -110,11 +136,16 @@ $hasOfficerResult = isset($sharedRow['a4_request_data'])
 <input type="hidden" name="_token" value="<?= e($csrfToken ?? '') ?>">
 <input type="hidden" name="booking_id" value="<?= e((string)($bookingId ?? '')) ?>">
 <input type="hidden" name="booking_version" value="<?= e((string)($bookingVersion ?? '')) ?>">
+<?php if($officerEditMode): ?>
+<input type="hidden" name="driver_user_id" value="<?= e((string)($selectedDriverId ?? '')) ?>">
+<?php endif; ?>
 <?php elseif ($canSubmit): ?>
 <form id="booking-submit-form" action="/bookings/submit" method="post" data-submission-enabled="<?= !empty($submissionGateOpen) ? 'true' : 'false' ?>">
 <input type="hidden" name="_token" value="<?= e($csrfToken ?? '') ?>">
 <input type="hidden" name="submission_key" value="<?= e($submissionKey ?? '') ?>">
 <input type="hidden" name="vehicle_id" value="<?= e((string)($transferContext['vehicle_id'] ?? '')) ?>">
+<input type="hidden" name="driver_user_id" value="<?= e((string)($transferContext['driver_user_id'] ?? $selectedDriverId ?? '')) ?>">
+<?php if(is_array($travelContext ?? null)): foreach(['origin','origin_lat','origin_lng','destination','destination_source','destination_lat','destination_lng'] as $travelField): ?><input type="hidden" name="travel_context[<?= e($travelField) ?>]" value="<?= e((string)($travelContext[$travelField] ?? '')) ?>"><?php endforeach; endif; ?>
 <?php endif; ?>
 <main class="paper-viewport" tabindex="0" aria-label="แบบฟอร์ม A4 เลื่อนแนวนอนเพื่อดูเอกสาร">
 <article class="paper" id="document" aria-labelledby="document-title">

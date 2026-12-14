@@ -14,23 +14,36 @@ final class DriverScheduleService
     public function listing(AuthenticatedPrincipal $actor): array
     {
         $this->authorize($actor);
-        $owner = in_array('admin', $actor->roles, true) ? null : $actor->userId;
-        return ['linked'=>$owner === null || $this->schedule->isLinked($owner),'assignments'=>$this->schedule->listAssignments($owner)];
+        $allDrivers = $this->canViewAllDrivers($actor);
+        $owner = $allDrivers ? null : $actor->userId;
+        return [
+            'linked'=>$allDrivers || $this->schedule->isLinked($actor->userId),
+            'allDrivers'=>$allDrivers,
+            'assignments'=>$this->schedule->listAssignments($owner),
+        ];
     }
 
     public function detail(AuthenticatedPrincipal $actor, int $assignmentId): array
     {
         $this->authorize($actor);
         if ($assignmentId < 1) throw new DriverAssignmentNotFoundException();
-        $owner = in_array('admin', $actor->roles, true) ? null : $actor->userId;
+        $owner = $this->canViewAllDrivers($actor) ? null : $actor->userId;
         $assignment = $this->schedule->findAssignment($owner, $assignmentId);
         if ($assignment === null) throw new DriverAssignmentNotFoundException();
         $assignment['passengers'] = $this->schedule->listAssignmentPassengers($owner, $assignmentId);
+        $route = json_decode((string)($assignment['route_context'] ?? ''), true);
+        $assignment['travel_context'] = is_array($route) ? \App\Modules\Booking\TravelSnapshot::requestContext($route) : null;
+        unset($assignment['route_context']);
         return $assignment;
     }
 
     private function authorize(AuthenticatedPrincipal $actor): void
     {
         if (!$this->policy->allows($actor->roles, 'driver.schedule.view')) throw new AuthorizationException();
+    }
+
+    private function canViewAllDrivers(AuthenticatedPrincipal $actor): bool
+    {
+        return array_intersect(['vehicle_officer','approver','admin'], $actor->roles) !== [];
     }
 }

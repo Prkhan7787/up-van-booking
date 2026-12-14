@@ -35,6 +35,10 @@ final class VehicleCalendarGrantPlan
         $rules['tables']['vehicles']['SELECT']=self::VEHICLE_COLUMNS;
         if ($provinceEnabled) $rules['tables']['vehicles']['SELECT'][]='registration_province';
         if ($requestedVehicleEnabled) $rules['tables']['booking_requests']['SELECT'][]='requested_vehicle_id';
+        $rules['tables']['drivers']=['SELECT'=>['id','user_id','is_active']];
+        $rules['tables']['users']['SELECT']=array_values(array_unique([...($rules['tables']['users']['SELECT']??[]),'id','display_name','is_active']));
+        $rules['tables']['user_roles']=['SELECT'=>['user_id','role_id']];
+        $rules['tables']['roles']=['SELECT'=>['id','name']];
         return $rules;
     }
 
@@ -43,6 +47,10 @@ final class VehicleCalendarGrantPlan
         $account="'up_van_auth_test'@'127.0.0.1'";
         return [
             "GRANT SELECT (`registration_number`, `label`) ON `up_van_booking_test`.`vehicles` TO {$account}",
+            "GRANT SELECT (`id`, `user_id`, `is_active`) ON `up_van_booking_test`.`drivers` TO {$account}",
+            "GRANT SELECT (`id`, `display_name`, `is_active`) ON `up_van_booking_test`.`users` TO {$account}",
+            "GRANT SELECT (`user_id`, `role_id`) ON `up_van_booking_test`.`user_roles` TO {$account}",
+            "GRANT SELECT (`id`, `name`) ON `up_van_booking_test`.`roles` TO {$account}",
         ];
     }
 

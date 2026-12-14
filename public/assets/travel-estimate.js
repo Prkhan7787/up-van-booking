@@ -35,13 +35,16 @@ if (typeof document !== 'undefined') {
     const mapNode = document.getElementById('travel-map');
     const originInput = document.getElementById('travel-origin-search');
     const destinationInput = document.getElementById('travel-destination-search');
-    const originLabel = root.dataset.originLabel || 'สถาบันนวัตกรรมการเรียนรู้ มหาวิทยาลัยพะเยา';
-    const startPoint = {lat: Number(root.dataset.originLat), lng: Number(root.dataset.originLng), label: originLabel};
+    const originLabel = root.dataset.originLabel || '';
+    const mapCenter = {lat: Number(root.dataset.originLat), lng: Number(root.dataset.originLng)};
+    let requestRoute = null; try { requestRoute = JSON.parse(root.dataset.route || 'null'); } catch (_) {}
     const values = key => root.querySelector(`[data-travel-value="${key}"]`);
     const field = key => document.getElementById('travel-' + key.replaceAll('_', '-'));
-    const nextButton = form.querySelector('button[type=submit]');
+    const nextButton = form?.querySelector('button[type=submit]') || null;
+    const requestSelect = document.getElementById('travel-request-select');
+    requestSelect?.addEventListener('change', () => requestSelect.form?.requestSubmit());
     const syncNextButton = () => {
-      nextButton.disabled = form.dataset.canOpenForm !== 'true' || !origin || !destination || !field('route_outbound_m').value || !field('route_return_m').value || field('route_source').value !== 'osrm';
+      if (nextButton) nextButton.disabled = form.dataset.canOpenForm !== 'true' || !origin || !destination || !field('route_outbound_m').value || !field('route_return_m').value || field('route_source').value !== 'osrm';
     };
     const put = (key, text) => { values(key).textContent = text; };
     const fmt = (n, digits = 1) => new Intl.NumberFormat('th-TH', {minimumFractionDigits: digits, maximumFractionDigits: digits}).format(n);
@@ -74,7 +77,7 @@ if (typeof document !== 'undefined') {
       routeRevision += 1; routeController?.abort(); window.clearTimeout(routeTimer);
       routeLayers.forEach(layer => map?.removeLayer(layer)); routeLayers = [];
       clearRouteStatus();
-      nextButton.disabled = true;
+      if (nextButton) nextButton.disabled = true;
       for (const key of ['route_outbound_m','route_return_m','route_duration_ms','route_return_duration_ms','route_source','fuel_litres','fuel_cost_baht']) field(key).value = '';
       for (const key of ['outbound','returning','roundtrip','duration','returnDuration','totalDuration','litres','fuelCost','costRange']) put(key, 'ยังไม่มีข้อมูลที่ตรวจสอบได้');
       updateFuelEstimate();
@@ -142,7 +145,10 @@ if (typeof document !== 'undefined') {
     }
     function hideResults(kind) {
       const list = document.getElementById(`travel-${kind}-results`);
-      list.replaceChildren(); list.hidden = true; searchState[kind].results = [];
+      // This page renders saved, read-only request locations; it has no geocoder result list.
+      // Point restoration still shares setPoint() with the editable map, so absence is expected.
+      if (list) { list.replaceChildren(); list.hidden = true; }
+      searchState[kind].results = [];
     }
     function cancelSearch(kind) {
       const state = searchState[kind];
@@ -327,43 +333,31 @@ if (typeof document !== 'undefined') {
     function initMap() {
       if (!window.L || typeof L.map !== 'function') { showMapError('โหลดเครื่องมือแผนที่ไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่'); return; }
       try {
-        map = L.map(mapNode, {scrollWheelZoom: true, tapHold: false}).setView([startPoint.lat, startPoint.lng], 14);
+        const routeOrigin = requestRoute?.origin;
+        const center = routeOrigin && Number.isFinite(Number(routeOrigin.lat)) && Number.isFinite(Number(routeOrigin.lng))
+          ? [Number(routeOrigin.lat), Number(routeOrigin.lng)] : [mapCenter.lat, mapCenter.lng];
+        map = L.map(mapNode, {scrollWheelZoom: true, tapHold: false}).setView(center, 14);
         const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
           minZoom: 3, maxZoom: 19,
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
         }).addTo(map);
-        setPoint('origin', {lat: startPoint.lat, lng: startPoint.lng}, startPoint.label);
-        let touchStart = null, holdTimer = null, suppressClickUntil = 0, held = false;
-        const cancelHold = () => { window.clearTimeout(holdTimer); holdTimer = null; };
-        mapNode.addEventListener('pointerdown', event => {
-          if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
-          if (touchStart) { cancelHold(); touchStart = null; return; }
-          held = false;
-          touchStart = {id: event.pointerId, x: event.clientX, y: event.clientY};
-          holdTimer = window.setTimeout(() => {
-            held = true; suppressClickUntil = Number.POSITIVE_INFINITY;
-            setPoint('destination', map.containerPointToLatLng(L.point(event.clientX - mapNode.getBoundingClientRect().left, event.clientY - mapNode.getBoundingClientRect().top)));
-          }, 650);
-        }, {passive: true});
-        mapNode.addEventListener('pointermove', event => {
-          if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 10) cancelHold();
-        }, {passive: true});
-        for (const type of ['pointerup', 'pointercancel', 'pointerleave']) mapNode.addEventListener(type, () => { cancelHold(); touchStart = null; if (held) { suppressClickUntil = Date.now() + 1000; held = false; } });
-        mapNode.addEventListener('click', event => {
-          if (Date.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); }
-        }, true);
-        mapNode.addEventListener('contextmenu', event => event.preventDefault());
-        map.on('click', event => { if (Date.now() >= suppressClickUntil) setPoint('origin', event.latlng); });
-        map.on('contextmenu', event => {
-          L.DomEvent.preventDefault(event.originalEvent);
-          if (Date.now() >= suppressClickUntil) setPoint('destination', event.latlng);
-        });
+        if (requestRoute?.origin && requestRoute?.destination) {
+          setPoint('origin', requestRoute.origin, requestRoute.origin.label || originLabel, false);
+          setPoint('destination', requestRoute.destination, requestRoute.destination.label || '', false, true, requestRoute.destination.label || '');
+        } else if (root.dataset.requestId) {
+          clearEstimate();
+          showRouteStatus('คำร้องนี้ไม่มีพิกัดหรือเส้นทางที่บันทึกไว้ จึงไม่สามารถคำนวณเส้นทางจริงได้');
+          status.textContent = 'ยังไม่มีพิกัดเส้นทางในคำร้องที่เลือก';
+        } else {
+          status.textContent = 'เลือกคำร้องเพื่อแสดงเส้นทางที่บันทึกไว้';
+        }
         let loadedTiles = 0, failedTiles = 0;
         const initialLoadTimer = window.setTimeout(() => { if (loadedTiles === 0) showMapError('โหลดแผนที่ไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองใหม่ได้'); }, 12000);
         tiles.on('tileload', () => { loadedTiles += 1; });
         tiles.once('load', () => {
           window.clearTimeout(initialLoadTimer);
-          if (loadedTiles > 0) status.textContent = failedTiles > 0 ? 'แผนที่โหลดได้บางส่วน · แตะหรือคลิกเพื่อเลือกจุด' : 'แผนที่พร้อม · เลือกต้นทางหรือปลายทางจากแผนที่ได้';
+          if (loadedTiles > 0 && !root.dataset.requestId) status.textContent = failedTiles > 0 ? 'แผนที่โหลดได้บางส่วน' : 'แผนที่พร้อม';
+          else if (loadedTiles > 0) status.textContent = 'แผนที่พร้อมสำหรับแสดงเส้นทางของคำร้อง';
           else showMapError('โหลดแผนที่ไม่สำเร็จ อาจเกิดจากเครือข่ายหรือบริการแผนที่ไม่พร้อม');
         });
         tiles.on('tileerror', () => { failedTiles += 1; if (loadedTiles > 0) status.textContent = 'แผนที่โหลดได้บางส่วน · อาจมีบางพื้นที่แสดงไม่ครบ'; });
@@ -377,10 +371,7 @@ if (typeof document !== 'undefined') {
         window.setTimeout(invalidateMapSize, 0);
       } catch (_) { showMapError('เปิดแผนที่ไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่'); }
     }
-    form.addEventListener('submit', event => {
-      syncNextButton();
-      if (nextButton.disabled) event.preventDefault();
-    });
-    void loadPrices(); initMap();
+    if (root.dataset.requestId) void loadPrices();
+    initMap();
   }
 }

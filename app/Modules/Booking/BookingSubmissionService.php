@@ -19,12 +19,22 @@ final class BookingSubmissionService
     {
         if(!(new AuthorizationPolicy())->allows($actor->roles,'booking.submit_own'))throw new AuthorizationException();
         return $this->repo->transaction(function()use($actor,$input):array{
+            $requesterName=$this->repo->activeUserDisplayName($actor->userId);
+            if($requesterName===null)throw new AuthorizationException();
+            if($input->driverUserId===null)throw new \InvalidArgumentException('BOOKING_DRIVER_REQUIRED');
             if($input->vehicleId!==null){
                 $vehicle=$this->repo->lockVehicle($input->vehicleId);
                 if($vehicle===null||empty($vehicle['is_active']))throw new \DomainException('BOOKING_VEHICLE_UNAVAILABLE');
                 if($input->fields['passenger_count']!==null&&(int)$vehicle['passenger_capacity']<(int)$input->fields['passenger_count'])throw new \DomainException('BOOKING_VEHICLE_CAPACITY');
                 if(BookingRequestCompleteness::hasSchedule($input->fields+['requested_vehicle_id'=>$input->vehicleId])&&($this->repo->hasRequestConflict($input->vehicleId,$input->fields['requested_start_at'],$input->fields['requested_end_at'])||$this->repo->hasAssignmentConflict($input->vehicleId,$input->fields['requested_start_at'],$input->fields['requested_end_at'])))throw new \DomainException('BOOKING_WINDOW_CONFLICT');
             }
+            $driver=$this->repo->lockDriverUser($input->driverUserId);
+            if($driver===null)throw new \DomainException('BOOKING_DRIVER_UNAVAILABLE');
+            if(BookingRequestCompleteness::hasSchedule($input->fields+['requested_vehicle_id'=>$input->vehicleId])
+                && $this->repo->hasDriverConflict($input->driverUserId,$input->fields['requested_start_at'],$input->fields['requested_end_at'])) {
+                throw new \DomainException('BOOKING_DRIVER_WINDOW_CONFLICT');
+            }
+            $input=$input->withAccountNames($requesterName,(string)$driver['display_name']);
             $number='UPV-'.date('Ymd').'-'.strtoupper(bin2hex(random_bytes(4)));
             $fields = $input->fields;
             $fields['a4_request_data'] = A4RequestSnapshot::withExternalDelivery($fields['a4_request_data'], [
@@ -43,10 +53,11 @@ final class BookingSubmissionService
         if(!(new AuthorizationPolicy())->allows($actor->roles,'booking.officer_request.edit'))throw new AuthorizationException();
         return $this->repo->officerVehicles();
     }
-    public function officerList(AuthenticatedPrincipal $actor,int $page=1): array
+    public function officerList(AuthenticatedPrincipal $actor,int $page=1,string $status='all'): array
     {
         if(!(new AuthorizationPolicy())->allows($actor->roles,'booking.officer_queue.view')||$page<1||$page>10000)throw new AuthorizationException();
-        return array_map(static function(array $row):array{$row['information_incomplete']=BookingRequestCompleteness::missing($row)!==[];$row['schedule_reserved']=BookingRequestCompleteness::hasSchedule($row);return $row;},$this->repo->officerList(26,($page-1)*25));
+        if(!in_array($status,['all','approved','rejected','pending'],true))$status='all';
+        return array_map(static function(array $row):array{$row['information_incomplete']=BookingRequestCompleteness::missing($row)!==[];$row['schedule_reserved']=BookingRequestCompleteness::hasSchedule($row);return $row;},$this->repo->officerList(26,($page-1)*25,$status));
     }
 
     public function officerDetail(AuthenticatedPrincipal $actor,int $id): array
@@ -57,13 +68,26 @@ final class BookingSubmissionService
         return $row;
     }
 
+    /** @return list<array<string,mixed>> */
+    public function travelEstimateRequests(AuthenticatedPrincipal $actor): array
+    {
+        if (!(new AuthorizationPolicy())->allows($actor->roles,'travel_estimate.view')) throw new AuthorizationException();
+        return $this->repo->travelEstimateList(500);
+    }
+
+    public function travelEstimateRequest(AuthenticatedPrincipal $actor,int $id): ?array
+    {
+        if ($id < 1 || !(new AuthorizationPolicy())->allows($actor->roles,'travel_estimate.view')) throw new AuthorizationException();
+        return $this->repo->travelEstimateDetail($id);
+    }
+
     public function updateOfficerRequest(AuthenticatedPrincipal $actor,int $id,int $expectedVersion,array $post):array
     {
         return $this->repo->transaction(fn() => self::editInTransaction($this->repo, $actor, $id, $expectedVersion, $post));
     }
 
     public static function editInTransaction(BookingSubmissionRepository|BookingApprovalRepository $repo, AuthenticatedPrincipal $actor,
-        int $id, int $expectedVersion, array $post, bool $forward = false): array
+        int $id, int $expectedVersion, array $post, bool $forward = false, bool $requireDriver = false): array
     {
         if ($id < 1 || $expectedVersion < 1 || !(new AuthorizationPolicy())->allows($actor->roles, 'booking.officer_request.edit')) {
             throw new AuthorizationException();
@@ -88,6 +112,19 @@ final class BookingSubmissionService
         $current=$repo->lockOfficerEditableRequest($id);
         if($current===null||!in_array($current['workflow_status'],['submitted','under_review'],true))throw new AuthorizationException();
         if((int)$current['version']!==$expectedVersion||(int)($current['requested_vehicle_id']??0)!==(int)($snapshot['requested_vehicle_id']??0))throw new \DomainException('BOOKING_VERSION_CONFLICT');
+        $driverUserId=array_key_exists('driver_user_id',$post)
+            ? $input->driverUserId
+            : A4RequestSnapshot::driverUserId($current['a4_request_data']??null);
+        if($requireDriver&&$driverUserId===null)throw new \DomainException('BOOKING_DRIVER_REQUIRED');
+        if($driverUserId!==null){
+            $selectedDriver=$repo->lockDriverUser($driverUserId);
+            if($selectedDriver===null)throw new \DomainException('BOOKING_DRIVER_UNAVAILABLE');
+            if($fields['requested_start_at']!==null && $fields['requested_end_at']!==null
+                && $repo->hasDriverConflict($driverUserId,$fields['requested_start_at'],$fields['requested_end_at'],$id)) {
+                throw new \DomainException('BOOKING_DRIVER_WINDOW_CONFLICT');
+            }
+            $fields['a4_request_data']=A4RequestSnapshot::withDriverSelection($fields['a4_request_data'],$driverUserId,(string)$selectedDriver['display_name']);
+        }
         $updates=[];$changed=[];
         $editable=['travel_type','requester_name','requester_position','requester_affiliation','requester_phone','purpose','destination','additional_details','expense_source','expense_source_details','pickup_person_name','pickup_person_phone','pickup_location','pickup_at','dropoff_location','dropoff_at','coordinator_name','coordinator_phone','requested_start_at','requested_end_at','passenger_count','a4_request_data'];
         $draft = A4RequestSnapshot::section3($current['a4_request_data'] ?? null, 'section3_draft');
@@ -120,7 +157,8 @@ final class BookingSubmissionService
                 $oldDraft = A4RequestSnapshot::section3($old, 'section3_draft');
                 ksort($oldDraft);
                 ksort($draft);
-                if ($originalFields === A4RequestSnapshot::restore($new) && $oldDraft === $draft && $registration === $oldRegistration) continue;
+                if ($originalFields === A4RequestSnapshot::restore($new) && $oldDraft === $draft && $registration === $oldRegistration
+                    && A4RequestSnapshot::driverUserId($old) === A4RequestSnapshot::driverUserId($new)) continue;
             } elseif ($new === $old) {
                 continue;
             }

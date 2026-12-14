@@ -26,16 +26,15 @@ final class AuthService
     public function login(string $identifier, string $password, string $sourceAddress, ?string $requiredRole = null): AuthenticatedPrincipal
     {
         if ($requiredRole !== null && !in_array($requiredRole, ['driver'], true)) throw new \InvalidArgumentException('Unsupported login role constraint.');
-        $normalized = UsernamePolicy::normalize($identifier);
-        $phone = $requiredRole === null ? PhoneNumberPolicy::normalize($identifier) : null;
+        $emailIdentifier = strtolower(trim($identifier));
+        $emailValid = strlen($emailIdentifier) <= 254 && filter_var($emailIdentifier, FILTER_VALIDATE_EMAIL) !== false;
+        $phone = !$emailValid ? PhoneNumberPolicy::normalize($identifier) : null;
+        $lookupIdentifier = $emailValid ? $emailIdentifier : $phone;
         $state = null;
-        $result = $this->rateLimiter->attempt($phone ?? $normalized, $sourceAddress, function () use ($identifier, $normalized, $phone, $password, $requiredRole, &$state): bool {
-            $account = UsernamePolicy::isValid($identifier) ? $this->repository->findLoginAccount($normalized) : null;
-            // An existing username takes priority when it also looks like a formatted phone number.
-            $phoneAlias = $account === null && $phone !== null && $phone !== $normalized;
-            if ($phoneAlias) {
-                $account = $this->repository->findLoginAccount($phone);
-            }
+        $rateKey = $phone ?? ($emailValid ? $emailIdentifier : strtolower(trim($identifier)));
+        $result = $this->rateLimiter->attempt($rateKey, $sourceAddress, function () use ($lookupIdentifier, $emailValid, $phone, $password, $requiredRole, &$state): bool {
+            $account = $lookupIdentifier !== null ? $this->repository->findLoginAccount($lookupIdentifier) : null;
+            if ($account !== null && ($account->phoneLogin !== !$emailValid)) $account = null;
             $verified = $account?->verify($password, $this->hasher, $this->dummyHash)
                 ?? $this->hasher->verify($password, $this->dummyHash);
 
@@ -43,7 +42,7 @@ final class AuthService
 
             $candidate = $this->repository->loadAuthState($account->id);
             if ($candidate === null || !$candidate->active || $candidate->userId !== $account->id) return false;
-            if (($phoneAlias || $requiredRole === 'driver' || in_array('driver', $candidate->roles, true))
+            if (($requiredRole === 'driver' || in_array('driver', $candidate->roles, true))
                 && $candidate->roles !== ['driver']) return false;
 
             if ($account->requiresRehash($this->hasher) && PasswordPolicy::isValidForSetting($password)) {
@@ -63,6 +62,9 @@ final class AuthService
         }
 
         $this->sessions->establish($state->userId, $state->authVersion);
+        if (session_status() === PHP_SESSION_ACTIVE && in_array('driver', $state->roles, true)) {
+            $_SESSION['driver_welcome_pending'] = true;
+        }
         try {
             $this->events->record('login.success', $state->userId);
         } catch (\Throwable $error) {

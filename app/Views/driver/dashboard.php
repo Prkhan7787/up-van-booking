@@ -1,6 +1,6 @@
-<section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8" aria-labelledby="driver-dashboard-title">
+<section class="driver-dashboard-page rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8" aria-labelledby="driver-dashboard-title">
     <p class="text-sm font-bold tracking-wide text-up">DRIVER WORKSPACE</p>
-    <h1 id="driver-dashboard-title" class="mt-2 text-2xl font-black">ภาพรวมพนักงานขับรถ</h1>
+    <h1 id="driver-dashboard-title" class="mt-2 text-2xl font-black"><?= $allDrivers ? 'ภาพรวมงานขับรถทั้งหมด' : 'ภาพรวมงานขับรถของฉัน' ?></h1>
     <?php if (!$linked): ?>
         <p role="status" class="mt-5 rounded-xl border border-up-200 bg-up-50 p-4 text-sm leading-6">บัญชีนี้ยังไม่ถูกผูกกับข้อมูลพนักงานขับรถ จึงยังไม่มีตารางงานแสดง</p>
     <?php else: ?>

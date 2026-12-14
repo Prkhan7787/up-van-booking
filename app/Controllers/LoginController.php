@@ -7,6 +7,7 @@ use App\Core\AuthFeature;
 use App\Services\AuthServiceFactory;
 use App\Core\AuthRuntime;
 use App\Core\ErrorReporter;
+use App\Services\AuthorizationPolicy;
 
 final class LoginController
 {
@@ -25,19 +26,19 @@ final class LoginController
             View::render('auth/login', $this->loginViewData(['error'=>'ขณะนี้ระบบยังไม่เปิดให้เข้าสู่ระบบด้วยบัญชีภายใน กรุณาติดต่อผู้ดูแลระบบ']));
             return;
         }
-        $username = $_POST['username'] ?? null;
+        $identifier = $_POST['identifier'] ?? null;
         $password = $_POST['password'] ?? null;
-        if (!is_string($username) || !is_string($password)) {
+        if (!is_string($identifier) || !is_string($password)) {
             http_response_code(422);
-            View::render('auth/login', $this->loginViewData(['error'=>'กรุณากรอกชื่อผู้ใช้หรือเบอร์โทรศัพท์ และรหัสผ่าน']));
+            View::render('auth/login', $this->loginViewData(['error'=>'กรุณากรอกอีเมลหรือเบอร์โทรศัพท์ และรหัสผ่าน']));
             return;
         }
         try {
-            $principal = ($this->runtime ?? AuthServiceFactory::createTestRuntime())->auth->login($username, $password, $this->clientAddress());
-            $location = $principal->roles === ['driver'] ? '/driver/dashboard' : '/';
+            $principal = ($this->runtime ?? AuthServiceFactory::createTestRuntime())->auth->login($identifier, $password, $this->clientAddress());
+            $location = (new AuthorizationPolicy())->landingPath($principal->roles);
             header('Location: '.$location, true, 303);
         } catch (\App\Core\AuthenticationException) {
-            $this->retry(401, 'ชื่อผู้ใช้ เบอร์โทรศัพท์ หรือรหัสผ่านไม่ถูกต้อง');
+            $this->retry(401, 'อีเมล เบอร์โทรศัพท์ หรือรหัสผ่านไม่ถูกต้อง');
         } catch (\RuntimeException $error) {
             header('X-Request-ID: '.ErrorReporter::report($error));
             $this->retry(503, 'ขณะนี้ระบบเข้าสู่ระบบไม่พร้อมใช้งาน กรุณาลองอีกครั้ง');

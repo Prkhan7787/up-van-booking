@@ -63,7 +63,9 @@ final class MicrosoftLoginController
             $state=$mapping->resolveIdentity($claims->tid,$claims->oid);
             if ($state===null) { $this->denied(); return; }
             (new \App\Core\SessionManager())->establish($state->userId,$state->authVersion);
-            header('Location: /dashboard',true,303);
+            if (in_array('driver',$state->roles,true)) $_SESSION['driver_welcome_pending']=true;
+            $location=(new \App\Services\AuthorizationPolicy())->landingPath($state->roles);
+            header('Location: '.$location,true,303);
         } catch (\Throwable) { $this->denied(); }
     }
 

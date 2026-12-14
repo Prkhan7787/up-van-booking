@@ -115,11 +115,13 @@ final class PdoBookingRequestDeletionRepository implements BookingRequestDeletio
     public function cancelActiveAssignment(int $assignmentId, int $actorId, string $reason): bool
     {
         $this->requireTransaction();
+        // Every status can be removed: cancel any active assignment regardless of trip
+        // start or driver acknowledgement, so the calendar and driver schedule stay
+        // consistent with a soft-deleted request (completed/cancelled rows are untouched).
         $q = $this->db->prepare("UPDATE vehicle_assignments
             SET status='cancelled', cancelled_at=UTC_TIMESTAMP(6), cancelled_by=:actor,
                 cancellation_reason=:reason, updated_by=:editor
-            WHERE id=:id AND status='active' AND starts_at > UTC_TIMESTAMP(6)
-                AND driver_acknowledged_at IS NULL AND actual_return_at IS NULL");
+            WHERE id=:id AND status='active'");
         $q->execute(['actor'=>$actorId,'reason'=>$reason,'editor'=>$actorId,'id'=>$assignmentId]);
         return $q->rowCount() === 1;
     }

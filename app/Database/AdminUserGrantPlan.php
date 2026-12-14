@@ -10,18 +10,38 @@ final class AdminUserGrantPlan
         $rules = AuthRuntimeGrantPlan::rules();
         $rules['tables']['users']['SELECT'] = ['id','username','email','display_name','is_active','created_at','password_hash','auth_version'];
         $rules['tables']['users']['INSERT'] = ['username','email','display_name','password_hash','is_active'];
-        $rules['tables']['users']['UPDATE'] = ['password_hash','is_active','auth_version'];
+        $rules['tables']['users']['UPDATE'] = ['display_name','password_hash','is_active','auth_version'];
         $rules['tables']['user_roles']['INSERT'] = ['user_id','role_id'];
         // MySQL has no column-scoped DELETE. This is limited to this one table.
         $rules['tables']['user_roles']['DELETE'] = null;
         return $rules;
     }
 
+    public static function deletionRules(): array
+    {
+        return BookingCapabilityGrantGuard::merge(self::rules(), ['tables'=>[
+            'users'=>['SELECT'=>['deleted_at','deleted_by'],'UPDATE'=>['deleted_at','deleted_by']],
+            'drivers'=>['SELECT'=>['id','user_id'],'UPDATE'=>['is_active']],
+            'booking_requests'=>['SELECT'=>['id','requester_id','workflow_status','a4_request_data','deleted_at']],
+            'vehicle_assignments'=>['SELECT'=>['id','driver_id','status']],
+        ]]);
+    }
+
     public static function supplementalSql(): array
     {
         return [
-            "GRANT SELECT (`email`, `display_name`, `created_at`), INSERT (`username`, `email`, `display_name`, `password_hash`, `is_active`), UPDATE (`is_active`, `auth_version`) ON `up_van_booking_test`.`users` TO 'up_van_auth_test'@'127.0.0.1'",
+            "GRANT SELECT (`email`, `display_name`, `created_at`), INSERT (`username`, `email`, `display_name`, `password_hash`, `is_active`), UPDATE (`display_name`, `is_active`, `auth_version`) ON `up_van_booking_test`.`users` TO 'up_van_auth_test'@'127.0.0.1'",
             "GRANT INSERT (`user_id`, `role_id`), DELETE ON `up_van_booking_test`.`user_roles` TO 'up_van_auth_test'@'127.0.0.1'",
+        ];
+    }
+
+    public static function deletionSql(): array
+    {
+        return [
+            "GRANT SELECT (`deleted_at`, `deleted_by`), UPDATE (`deleted_at`, `deleted_by`) ON `up_van_booking_test`.`users` TO 'up_van_auth_test'@'127.0.0.1'",
+            "GRANT SELECT (`id`, `requester_id`, `workflow_status`, `a4_request_data`, `deleted_at`) ON `up_van_booking_test`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'",
+            "GRANT SELECT (`id`, `user_id`), UPDATE (`is_active`) ON `up_van_booking_test`.`drivers` TO 'up_van_auth_test'@'127.0.0.1'",
+            "GRANT SELECT (`id`, `driver_id`, `status`) ON `up_van_booking_test`.`vehicle_assignments` TO 'up_van_auth_test'@'127.0.0.1'",
         ];
     }
 
@@ -29,11 +49,19 @@ final class AdminUserGrantPlan
     {
         return BookingCapabilityGrantGuard::merge(self::rules(), ['tables'=>[
             'users'=>['INSERT'=>['nickname']],
+            'drivers'=>[
+                'SELECT'=>['id','staff_code','is_active','user_id'],
+                'INSERT'=>['staff_code','display_name','contact_phone','is_active','user_id','created_by','updated_by'],
+                'UPDATE'=>['user_id'],
+            ],
         ]]);
     }
 
-    public static function driverCreationSql(): string
+    public static function driverCreationSql(): array
     {
-        return "GRANT INSERT (`nickname`) ON `up_van_booking_test`.`users` TO 'up_van_auth_test'@'127.0.0.1'";
+        return [
+            "GRANT INSERT (`nickname`) ON `up_van_booking_test`.`users` TO 'up_van_auth_test'@'127.0.0.1'",
+            "GRANT SELECT (`id`, `staff_code`, `is_active`, `user_id`), INSERT (`staff_code`, `display_name`, `contact_phone`, `is_active`, `user_id`, `created_by`, `updated_by`), UPDATE (`user_id`) ON `up_van_booking_test`.`drivers` TO 'up_van_auth_test'@'127.0.0.1'",
+        ];
     }
 }

@@ -6,7 +6,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 
-/** Validates the existing A4 fields. Route/fuel estimates are deliberately not persisted. */
+/** Validates the existing A4 fields and keeps validated map coordinates as separate request metadata. */
 final readonly class BookingSubmissionInput
 {
     private const TEXT_LIMITS=[
@@ -17,12 +17,15 @@ final readonly class BookingSubmissionInput
     ];
     private const MONTHS=['มกราคม'=>1,'กุมภาพันธ์'=>2,'มีนาคม'=>3,'เมษายน'=>4,'พฤษภาคม'=>5,'มิถุนายน'=>6,'กรกฎาคม'=>7,'สิงหาคม'=>8,'กันยายน'=>9,'ตุลาคม'=>10,'พฤศจิกายน'=>11,'ธันวาคม'=>12];
 
-    private function __construct(public ?int $vehicleId, public array $fields) {}
+    private function __construct(public ?int $vehicleId, public array $fields, public ?int $driverUserId=null) {}
 
     public static function fromA4(array $post, ?DateTimeImmutable $now=null, bool $allowPastWindow=false): self
     {
         $vehicle=$post['vehicle_id']??'';
         if(!is_string($vehicle)||($vehicle!==''&&(!ctype_digit($vehicle)||strlen($vehicle)>10||(int)$vehicle<1)))throw new InvalidArgumentException('BOOKING_VEHICLE_REQUIRED');
+        $driverRaw=$post['driver_user_id']??'';
+        if(!is_string($driverRaw)||($driverRaw!==''&&(!ctype_digit($driverRaw)||strlen($driverRaw)>10||(int)$driverRaw<1)))throw new InvalidArgumentException('BOOKING_DRIVER_INVALID');
+        $driverUserId=$driverRaw===''?null:(int)$driverRaw;
         $fields=[];
         foreach(self::TEXT_LIMITS as $key=>$limit){
             $fields[$key]=self::text($post[$key]??'', $limit, false);
@@ -60,8 +63,23 @@ final readonly class BookingSubmissionInput
         $projectDetails=self::text($post['project_expense_details']??'',5000,false);
         $fields['additional_details']=$genericDetails ?? $fields['additional_details'];
         $fields['expense_source_details']=$projectDetails ?? $fields['expense_source_details'];
-        $fields['a4_request_data']=A4RequestSnapshot::encode($post);
-        return new self($vehicle===''?null:(int)$vehicle,$fields);
+        $snapshot=A4RequestSnapshot::encode($post);
+        if(array_key_exists('travel_context',$post)){
+            if(!is_array($post['travel_context']))throw new InvalidArgumentException('TRAVEL_CONTEXT_INVALID');
+            $snapshot=A4RequestSnapshot::withTravelContext($snapshot,$post['travel_context']);
+        }
+        $fields['a4_request_data']=$snapshot;
+        return new self($vehicle===''?null:(int)$vehicle,$fields,$driverUserId);
+    }
+
+    public function withAccountNames(string $requesterName,string $driverName): self
+    {
+        if($this->driverUserId===null)throw new InvalidArgumentException('BOOKING_DRIVER_REQUIRED');
+        $fields=$this->fields;
+        $fields['requester_name']=$requesterName;
+        $fields['a4_request_data']=A4RequestSnapshot::withRequesterName($fields['a4_request_data'],$requesterName);
+        $fields['a4_request_data']=A4RequestSnapshot::withDriverSelection($fields['a4_request_data'],$this->driverUserId,$driverName);
+        return new self($this->vehicleId,$fields,$this->driverUserId);
     }
 
     public const FORWARD_REQUIRED_FIELDS = [
@@ -114,7 +132,7 @@ final readonly class BookingSubmissionInput
         $input = self::fromA4($normalized, null, true);
         $fields = $input->fields;
         $fields['a4_request_data'] = $snapshot;
-        return new self($input->vehicleId, $fields);
+        return new self($input->vehicleId, $fields, $input->driverUserId);
     }
 
     private static function text(mixed $value,int $limit,bool $required): ?string

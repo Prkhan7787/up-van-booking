@@ -76,13 +76,55 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     {
         // The exclusive vehicle row lock serializes every submission/assignment writer;
         // use a plain read here so no UPDATE grant is needed on request rows.
-        $this->requireTransaction();$sql="SELECT id FROM booking_requests WHERE requested_vehicle_id=:vehicle AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned') AND requested_start_at<:ends AND requested_end_at>:starts".$this->activeRequest;if($excludeBookingId!==null)$sql.=' AND id<>:exclude_id';$sql.=' LIMIT 1';$q=$this->db->prepare($sql);$params=['vehicle'=>$vehicleId,'ends'=>$endUtc,'starts'=>$startUtc];if($excludeBookingId!==null)$params['exclude_id']=$excludeBookingId;$q->execute($params);return $q->fetchColumn()!==false;
+        $this->requireTransaction();$sql="SELECT id FROM booking_requests WHERE requested_vehicle_id=:vehicle AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned','closed_rejected') AND requested_start_at<:ends AND requested_end_at>:starts".$this->activeRequest;if($excludeBookingId!==null)$sql.=' AND id<>:exclude_id';$sql.=' LIMIT 1';$q=$this->db->prepare($sql);$params=['vehicle'=>$vehicleId,'ends'=>$endUtc,'starts'=>$startUtc];if($excludeBookingId!==null)$params['exclude_id']=$excludeBookingId;$q->execute($params);return $q->fetchColumn()!==false;
     }
     public function hasAssignmentConflict(int $vehicleId,string $startUtc,string $endUtc): bool
     {
         // Assignment writers must take the same vehicle lock first, as the existing
         // assignment harness does; this check itself remains read-only.
         $this->requireTransaction();$q=$this->db->prepare("SELECT id FROM vehicle_assignments WHERE vehicle_id=:vehicle AND status IN ('active','completed') AND starts_at<:ends AND ends_at>:starts LIMIT 1");$q->execute(['vehicle'=>$vehicleId,'ends'=>$endUtc,'starts'=>$startUtc]);return $q->fetchColumn()!==false;
+    }
+    public function lockDriverUser(int $userId): ?array
+    {
+        $this->requireTransaction();
+        $lock=$this->db->prepare('SELECT id FROM drivers WHERE user_id=:user_id AND is_active=1 FOR UPDATE');
+        $lock->execute(['user_id'=>$userId]);$driverId=$lock->fetchColumn();
+        if($driverId===false)return null;
+        $q=$this->db->prepare("SELECT d.id AS driver_id,u.display_name FROM drivers d
+            INNER JOIN users u ON u.id=d.user_id AND u.is_active=1
+            INNER JOIN user_roles ur ON ur.user_id=u.id
+            INNER JOIN roles r ON r.id=ur.role_id AND r.name='driver'
+            WHERE d.user_id=:user_id AND d.id=:driver_id AND d.is_active=1 LIMIT 1");
+        $q->execute(['user_id'=>$userId,'driver_id'=>(int)$driverId]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        return is_array($row)?['driver_id'=>(int)$row['driver_id'],'display_name'=>(string)$row['display_name']]:null;
+    }
+    public function activeUserDisplayName(int $userId): ?string
+    {
+        $this->requireTransaction();
+        // Serialize new requester work against account soft deletion.
+        $q=$this->db->prepare('SELECT display_name FROM users WHERE id=:id AND is_active=1 LIMIT 1 FOR UPDATE');
+        $q->execute(['id'=>$userId]);$name=$q->fetchColumn();
+        return is_string($name)&&trim($name)!==''?$name:null;
+    }
+    public function hasDriverConflict(int $userId,string $startUtc,string $endUtc,?int $excludeBookingId=null): bool
+    {
+        $this->requireTransaction();
+        $assignment=$this->db->prepare("SELECT a.id FROM vehicle_assignments a INNER JOIN drivers d ON d.id=a.driver_id
+            WHERE d.user_id=:user_id AND a.status IN ('active','completed') AND a.starts_at<:ends AND a.ends_at>:starts LIMIT 1");
+        $assignment->execute(['user_id'=>$userId,'ends'=>$endUtc,'starts'=>$startUtc]);
+        if($assignment->fetchColumn()!==false)return true;
+        $sql="SELECT id FROM booking_requests WHERE workflow_status IN ('submitted','under_review','awaiting_assignment')
+            AND JSON_UNQUOTE(JSON_EXTRACT(a4_request_data,'$.driver_selection.user_id'))=:user_id
+            AND requested_start_at<:ends AND requested_end_at>:starts".$this->activeRequest;
+        $params=['user_id'=>(string)$userId,'ends'=>$endUtc,'starts'=>$startUtc];
+        if($excludeBookingId!==null){$sql.=' AND id<>:exclude_id';$params['exclude_id']=$excludeBookingId;}
+        $q=$this->db->prepare($sql.' LIMIT 1');$q->execute($params);return $q->fetchColumn()!==false;
+    }
+    public function createDriverAssignment(int $bookingId,int $vehicleId,int $driverId,string $startUtc,string $endUtc,int $actorId): void
+    {
+        $this->requireTransaction();
+        $q=$this->db->prepare('INSERT INTO vehicle_assignments (booking_request_id,vehicle_id,driver_id,starts_at,ends_at,assigned_by,updated_by) VALUES (:booking,:vehicle,:driver,:starts,:ends,:actor,:editor)');
+        $q->execute(['booking'=>$bookingId,'vehicle'=>$vehicleId,'driver'=>$driverId,'starts'=>$startUtc,'ends'=>$endUtc,'actor'=>$actorId,'editor'=>$actorId]);
     }
     public function insertDraft(int $ownerId,?int $vehicleId,string $requestNumber,array $fields): int
     {
@@ -129,14 +171,59 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     {
         return $this->db->query('SELECT id,label,registration_number,registration_province FROM vehicles WHERE is_active=1 ORDER BY registration_number,id LIMIT 501')->fetchAll(PDO::FETCH_ASSOC);
     }
-    public function officerList(int $limit,int $offset): array
+    public function officerList(int $limit,int $offset,string $status='all'): array
     {
-        $sql="SELECT b.id,b.version,b.request_number,b.requester_name,u.username AS requester_username,b.requested_start_at,b.requested_end_at,b.destination,b.requested_vehicle_id,b.requester_phone,b.purpose,b.travel_type,b.expense_source,b.passenger_count,b.workflow_status,b.submitted_at,v.label AS vehicle_label,v.registration_number,v.registration_province, ".$this->deliveryColumn()." FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id JOIN users u ON u.id=b.requester_id WHERE 1=1".$this->activeRequest." ORDER BY b.submitted_at ASC,b.id ASC LIMIT :limit OFFSET :offset";
-        $q=$this->db->prepare($sql);$q->bindValue(':limit',$limit,PDO::PARAM_INT);$q->bindValue(':offset',$offset,PDO::PARAM_INT);$q->execute();return $q->fetchAll(PDO::FETCH_ASSOC);
+        $sql="SELECT b.id,b.version,b.request_number,b.requester_name,u.username AS requester_username,b.requested_start_at,b.requested_end_at,b.destination,b.requested_vehicle_id,b.requester_phone,b.purpose,b.travel_type,b.expense_source,b.passenger_count,b.workflow_status,b.submitted_at,v.label AS vehicle_label,v.registration_number,v.registration_province, ".$this->deliveryColumn()." FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id JOIN users u ON u.id=b.requester_id WHERE 1=1".str_replace('deleted_at','b.deleted_at',$this->activeRequest);
+        $statusGroups=[
+            'approved'=>['awaiting_assignment','assigned','completed'],
+            'rejected'=>['closed_rejected'],
+            'pending'=>['submitted','under_review'],
+        ];
+        $params=[];
+        if(isset($statusGroups[$status])){
+            $placeholders=[];
+            foreach($statusGroups[$status] as $index=>$workflow){
+                $placeholder=':status_'.$index;
+                $placeholders[]=$placeholder;
+                $params[$placeholder]=$workflow;
+            }
+            $sql.=' AND b.workflow_status IN ('.implode(',',$placeholders).')';
+        }
+        $sql.=' ORDER BY b.submitted_at IS NULL ASC,b.submitted_at DESC,b.id DESC LIMIT :limit OFFSET :offset';
+        $q=$this->db->prepare($sql);
+        foreach($params as $name=>$value)$q->bindValue($name,$value,PDO::PARAM_STR);
+        $q->bindValue(':limit',$limit,PDO::PARAM_INT);$q->bindValue(':offset',$offset,PDO::PARAM_INT);$q->execute();return $q->fetchAll(PDO::FETCH_ASSOC);
     }
     public function officerDetail(int $id): ?array
     {
         return $this->requestDetail($id, null);
+    }
+
+    public function travelEstimateList(int $limit): array
+    {
+        if ($limit < 1 || $limit > 500) throw new \InvalidArgumentException('TRAVEL_ESTIMATE_LIMIT_INVALID');
+        $snapshotColumn=$this->snapshotEnabled?',b.a4_request_data':'';
+        $sql = "SELECT b.id,b.request_number,b.requester_name,b.destination,b.pickup_location,
+                b.requested_vehicle_id,b.requested_start_at,b.requested_end_at,b.workflow_status,b.submitted_at,
+                v.label AS vehicle_label,v.registration_number,v.registration_province".$snapshotColumn."
+            FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id
+            WHERE b.workflow_status<>'draft'".$this->activeRequest.
+            " ORDER BY b.submitted_at IS NULL ASC,b.submitted_at DESC,b.id DESC LIMIT :limit";
+        $q=$this->db->prepare($sql);$q->bindValue(':limit',$limit,PDO::PARAM_INT);$q->execute();
+        return $q->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function travelEstimateDetail(int $id): ?array
+    {
+        if ($id < 1) return null;
+        $snapshotColumn=$this->snapshotEnabled?',b.a4_request_data':'';
+        $sql = "SELECT b.id,b.request_number,b.requester_name,b.destination,b.pickup_location,
+                b.requested_vehicle_id,b.requested_start_at,b.requested_end_at,b.workflow_status,b.submitted_at,
+                v.label AS vehicle_label,v.registration_number,v.registration_province".$snapshotColumn."
+            FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id
+            WHERE b.id=:id AND b.workflow_status<>'draft'".$this->activeRequest;
+        $q=$this->db->prepare($sql);$q->execute(['id'=>$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        return $row?:null;
     }
 
     public function ownedDetail(int $id, int $owner): ?array
@@ -160,17 +247,34 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
         return $q->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
-    public function ownedList(int $owner, int $limit, int $offset): array
+    public function ownedList(int $owner, int $limit, int $offset, string $status='all'): array
     {
         $archiveFilter=$this->personalArchiveReadable ? " AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.user_id=b.requester_id
                     AND a.action='booking.request.personal_archived' AND a.entity_type='booking_request'
                     AND BINARY a.entity_id=BINARY CAST(b.id AS CHAR))" : '';
+        $statusGroups=[
+            'approved'=>['awaiting_assignment','assigned','completed'],
+            'rejected'=>['closed_rejected'],
+            'pending'=>['submitted','under_review'],
+        ];
+        $params=['owner'=>$owner];
+        $statusFilter='';
+        if(isset($statusGroups[$status])){
+            $placeholders=[];
+            foreach($statusGroups[$status] as $index=>$workflow){
+                $placeholder=':owned_status_'.$index;
+                $placeholders[]=$placeholder;
+                $params[$placeholder]=$workflow;
+            }
+            $statusFilter=' AND b.workflow_status IN ('.implode(',',$placeholders).')';
+        }
         $q=$this->db->prepare("SELECT b.id,b.version,b.destination,b.workflow_status,b.submitted_at,".$this->deliveryColumn()."
-            FROM booking_requests b WHERE b.requester_id=:owner".$this->activeRequest.$archiveFilter."
-            ORDER BY b.submitted_at DESC,b.id DESC LIMIT :limit OFFSET :offset");
+            FROM booking_requests b WHERE b.requester_id=:owner".$this->activeRequest.$archiveFilter.$statusFilter."
+            ORDER BY b.submitted_at IS NULL ASC,b.submitted_at DESC,b.id DESC LIMIT :limit OFFSET :offset");
         $q->bindValue('owner',$owner,PDO::PARAM_INT);
         $q->bindValue('limit',$limit,PDO::PARAM_INT);
         $q->bindValue('offset',$offset,PDO::PARAM_INT);
+        foreach($params as $name=>$value){if($name!=='owner')$q->bindValue(ltrim($name,':'),$value,PDO::PARAM_STR);}
         $q->execute();
         return $q->fetchAll(PDO::FETCH_ASSOC);
     }

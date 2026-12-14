@@ -10,10 +10,10 @@
     <script src="/assets/app.js" defer></script>
     <script src="/assets/login.js" defer></script>
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900">
-<main class="mx-auto flex min-h-screen max-w-6xl items-center justify-center px-4 py-6 sm:px-6 sm:py-10">
-    <div class="grid w-full overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-900/5 md:grid-cols-2">
-        <section class="flex flex-col bg-up p-6 text-white sm:p-9 md:justify-center md:p-10">
+<body class="login-shell min-h-screen bg-slate-50 text-slate-900">
+<main class="login-page mx-auto flex min-h-screen max-w-6xl items-center justify-center px-4 py-6 sm:px-6 sm:py-10">
+    <div class="login-card grid w-full overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-900/5 md:grid-cols-2">
+        <section class="login-brand-panel flex flex-col bg-up p-6 text-white sm:p-9 md:justify-center md:p-10">
             <a href="/" class="inline-flex min-h-12 items-center gap-3" aria-label="กลับหน้าแรก">
                 <span class="grid size-11 place-items-center rounded-xl bg-white text-lg font-black text-up">UP</span>
                 <span><strong class="block">UP Van Booking</strong><span class="text-sm text-up-100">มหาวิทยาลัยพะเยา</span></span>
@@ -37,8 +37,8 @@
                 <form data-login-form class="mt-8 flex flex-col gap-5" action="/login" method="post" aria-labelledby="login-title" <?= empty($testAuthEnabled) ? 'aria-describedby="local-login-status"' : '' ?>>
                     <input type="hidden" name="_token" value="<?= e(App\Core\Csrf::token()) ?>">
                     <div class="grid gap-2">
-                        <label for="username" class="block text-sm font-semibold leading-6">ชื่อผู้ใช้หรือเบอร์โทรศัพท์</label>
-                        <input id="username" name="username" type="text" autocomplete="username" required class="min-h-12 w-full rounded-xl border border-up-200 bg-white px-4 text-slate-700 focus:border-up focus:outline-none focus:ring-2 focus:ring-up-200" placeholder="กรอกชื่อผู้ใช้หรือเบอร์โทรศัพท์">
+                        <label for="identifier" class="block text-sm font-semibold leading-6">อีเมลหรือเบอร์โทรศัพท์</label>
+                        <input id="identifier" name="identifier" type="text" inputmode="text" autocomplete="username" required maxlength="254" class="min-h-12 w-full rounded-xl border border-up-200 bg-white px-4 text-slate-700 focus:border-up focus:outline-none focus:ring-2 focus:ring-up-200" placeholder="กรอกอีเมลหรือเบอร์โทรศัพท์">
                     </div>
                     <div class="grid gap-2">
                         <label for="password" class="block text-sm font-semibold leading-6">รหัสผ่าน</label>

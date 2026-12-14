@@ -15,7 +15,11 @@ final class BookingOfficerEditGrantPlan
     {
         $rules=BookingOfficerReadGrantPlan::rules($snapshotEnabled);
         $rules['tables']['vehicles']['SELECT']=['id','registration_number','registration_province','label','is_active','passenger_capacity'];
-        $rules['tables']['vehicle_assignments']['SELECT']=['id','vehicle_id','status','starts_at','ends_at'];
+        $rules['tables']['vehicle_assignments']['SELECT']=['id','vehicle_id','driver_id','status','starts_at','ends_at'];
+        $rules['tables']['drivers']=['SELECT'=>['id','user_id','is_active'],'UPDATE'=>['user_id']];
+        $rules['tables']['users']['SELECT']=array_values(array_unique([...($rules['tables']['users']['SELECT']??[]),'display_name','is_active']));
+        $rules['tables']['user_roles']=['SELECT'=>['user_id','role_id']];
+        $rules['tables']['roles']=['SELECT'=>['id','name']];
         // Needed only so `SELECT ... FOR UPDATE` can serialize vehicle changes.
         $rules['tables']['vehicles']['UPDATE']=['updated_by'];
         $rules['tables']['booking_requests']['UPDATE']=self::UPDATE_COLUMNS;
@@ -30,7 +34,11 @@ final class BookingOfficerEditGrantPlan
         return [
             ...BookingOfficerReadGrantPlan::proposedSql($snapshotEnabled),
             'GRANT SELECT (`is_active`, `passenger_capacity`) ON `up_van_booking_test`.`vehicles` TO '.$account,
-            'GRANT SELECT (`id`, `vehicle_id`, `status`, `starts_at`, `ends_at`) ON `up_van_booking_test`.`vehicle_assignments` TO '.$account,
+            'GRANT SELECT (`id`, `vehicle_id`, `driver_id`, `status`, `starts_at`, `ends_at`) ON `up_van_booking_test`.`vehicle_assignments` TO '.$account,
+            'GRANT SELECT (`id`, `user_id`, `is_active`), UPDATE (`user_id`) ON `up_van_booking_test`.`drivers` TO '.$account,
+            'GRANT SELECT (`display_name`, `is_active`) ON `up_van_booking_test`.`users` TO '.$account,
+            'GRANT SELECT (`user_id`, `role_id`) ON `up_van_booking_test`.`user_roles` TO '.$account,
+            'GRANT SELECT (`id`, `name`) ON `up_van_booking_test`.`roles` TO '.$account,
             'GRANT UPDATE (`updated_by`) ON `up_van_booking_test`.`vehicles` TO '.$account,
             'GRANT UPDATE ('.$cols(self::rules($snapshotEnabled)['tables']['booking_requests']['UPDATE']).') ON `up_van_booking_test`.`booking_requests` TO '.$account,
             'GRANT INSERT (`user_id`, `action`, `entity_type`, `entity_id`, `metadata`) ON `up_van_booking_test`.`audit_logs` TO '.$account,

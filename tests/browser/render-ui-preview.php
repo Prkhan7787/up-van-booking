@@ -10,9 +10,6 @@ switch ($page) {
     case 'home-admin':
         (new App\Controllers\HomeController())->index(new App\Models\AuthenticatedPrincipal(101, 1, ['requester', 'admin']));
         break;
-    case 'dashboard-auth':
-        (new App\Controllers\WorkspaceController())->dashboard(new App\Models\AuthenticatedPrincipal(102, 1, ['approver']));
-        break;
     case 'login':
         (new App\Controllers\LoginController())->show();
         break;

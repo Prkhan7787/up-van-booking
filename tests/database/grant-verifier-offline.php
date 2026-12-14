@@ -66,7 +66,7 @@ $authRules=App\Database\AuthRuntimeGrantPlan::rules();
 $authLines=[];foreach(App\Database\AuthRuntimeGrantPlan::grantSql(false) as $line)$authLines[]=$line.';';
 $granteeAuth='`up_van_auth_test`@`127.0.0.1`';
 $authGrants=[
-    'GRANT SELECT (`id`, `username`, `is_active`, `password_hash`, `auth_version`) ON `up_van_booking_test`.`users` TO '.$granteeAuth,
+    'GRANT SELECT (`id`, `username`, `email`, `is_active`, `password_hash`, `auth_version`) ON `up_van_booking_test`.`users` TO '.$granteeAuth,
     'GRANT UPDATE (`password_hash`) ON `up_van_booking_test`.`users` TO '.$granteeAuth,
     'GRANT SELECT (`id`, `name`) ON `up_van_booking_test`.`roles` TO '.$granteeAuth,
     'GRANT SELECT (`user_id`, `role_id`) ON `up_van_booking_test`.`user_roles` TO '.$granteeAuth,

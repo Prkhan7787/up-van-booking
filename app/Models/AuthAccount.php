@@ -10,6 +10,7 @@ final class AuthAccount
         public readonly int $id,
         public readonly bool $active,
         private readonly ?string $passwordHash,
+        public readonly bool $phoneLogin = false,
     ) {
         if ($id < 1) throw new \InvalidArgumentException('Invalid account identity.');
     }

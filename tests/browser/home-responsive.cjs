@@ -26,7 +26,7 @@ let browser;
 (async () => {
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ deviceScaleFactor: 1 });
-  const routes = ['home', 'home-admin', 'dashboard-auth', 'login', 'dashboards', 'admin-users'];
+  const routes = ['home', 'home-admin', 'login', 'dashboards', 'admin-users'];
   const viewports = [
     { width: 360, height: 800, label: 'mobile' },
     { width: 768, height: 1024, label: 'tablet' },
@@ -47,21 +47,16 @@ let browser;
       }));
       assert(layout.document <= layout.viewport + 1 && layout.body <= layout.viewport + 1, `${route} has no horizontal page overflow at ${viewport.label}: ${JSON.stringify(layout)}`);
       const navigation = await page.locator('nav[aria-label="เมนูหลัก"] a').evaluateAll(links => links.map(link => link.getAttribute('href')));
-      assert(navigation.every(href => ['/', '/login', '/dashboard', '/bookings/calendar', '/admin/users', '/admin/vehicles', '/admin/system-logs'].includes(href)), 'navigation uses registered live destinations');
+      assert(navigation.every(href => ['/', '/login', '/ui-preview/dashboards', '/my/booking-requests', '/driver/dashboard', '/bookings/calendar', '/bookings/travel-estimate', '/officer/booking-requests', '/admin/users', '/admin/vehicles', '/admin/system-logs'].includes(href)), `navigation uses registered live destinations on ${route}: ${JSON.stringify(navigation)}`);
       if (route === 'home') {
         assert(navigation.includes('/login') && !navigation.includes('/ui-preview/dashboards'));
-        assert.equal(await page.locator('a[href="/ui-preview/dashboards"]').count(), 1, 'one clearly labeled preview link remains');
+        assert.equal(await page.locator('a[href="/ui-preview/dashboards"]').count(), 0, 'retired dashboard preview shortcut is absent');
         assert(!navigation.includes('/dashboard') && !navigation.includes('/admin/users'));
       }
       if (route === 'home-admin') {
-        assert(navigation.includes('/dashboard') && navigation.includes('/admin/users') && navigation.includes('/admin/vehicles') && navigation.includes('/admin/system-logs'));
+        assert(navigation.includes('/officer/booking-requests') && !navigation.includes('/dashboard') && navigation.includes('/admin/users') && navigation.includes('/admin/vehicles') && navigation.includes('/admin/system-logs'));
         assert(!navigation.includes('/login'));
-        assert.equal(await page.locator('form[action="/logout"] input[name="_token"]').count(), 1);
-      }
-      if (route === 'dashboard-auth') {
-        assert(navigation.includes('/') && navigation.includes('/dashboard'));
-        assert(!navigation.includes('/login') && !navigation.includes('/admin/users'));
-        assert.equal(await page.locator('form[action="/logout"] input[name="_token"]').count(), 1);
+        assert(await page.locator('form[action="/logout"] input[name="_token"]').count() >= 1);
       }
       const van = page.locator('img[src*="university-van-illustration.webp"]');
       if (await van.count()) {

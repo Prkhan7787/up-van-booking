@@ -11,22 +11,24 @@ $toDisplayDate=static function(string $iso):string {
 };
 $toIsoDate=static fn(string $iso):string=>$toDisplayDate($iso)!==''?$iso:'';
 $toTime=static fn(string $time):string=>preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$time)?$time:'';
-$monthUrl=static fn(string $value):string=>'/bookings/calendar?'.http_build_query(['month'=>$value]+($vehicleId!==null?['vehicle_id'=>$vehicleId]:[]));
+$monthUrl=static fn(string $value):string=>'/bookings/calendar?'.http_build_query(['month'=>$value]+($vehicleId!==null?['vehicle_id'=>$vehicleId]:[])+(($selectedDriverId??null)!==null?['driver_user_id'=>$selectedDriverId]:[]));
 ?>
-<section class="overflow-hidden rounded-2xl border border-up-100 bg-white shadow-sm">
+<section class="booking-calendar-page overflow-hidden rounded-2xl border border-up-100 bg-white shadow-sm">
     <div class="border-b border-up-100 bg-gradient-to-r from-up-50 via-white to-white px-4 py-5 sm:px-7 sm:py-7">
         <p class="text-xs font-bold tracking-[0.16em] text-up">UP VAN BOOKING</p>
         <div class="mt-2 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
-                <h1 class="text-2xl font-black tracking-tight text-up sm:text-3xl">ปฏิทินการใช้รถ</h1>
+                <h1 class="workspace-page-title">ปฏิทินการใช้รถ</h1>
                 <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-700">ดูคำขอและการจัดรถจากข้อมูลจริง เลือกวันและช่วงเวลาเพื่อตรวจว่ามีรถว่างหรือไม่</p>
             </div>
 
         </div>
     </div>
     <div class="px-3 py-5 sm:px-6 lg:px-8">
-        <form action="/bookings/calendar" method="get" data-vehicle-filter class="mb-5 flex flex-col gap-3 rounded-xl border border-up-100 bg-up-50 p-4 sm:flex-row sm:items-end">
+        <div class="mb-5 rounded-xl border border-up-100 bg-up-50 p-4">
+        <form action="/bookings/calendar" method="get" data-vehicle-filter>
             <input type="hidden" name="month" value="<?= e($month) ?>">
+            <?php if (($selectedDriverId??null)!==null): ?><input type="hidden" name="driver_user_id" value="<?= e((string)$selectedDriverId) ?>" data-preserve-driver><?php endif; ?>
             <?php foreach ($dates as $key=>$value): if ($value!==''): ?><input type="hidden" name="<?= e($key) ?>" value="<?= e($value) ?>"><?php endif; endforeach; ?>
             <label class="min-w-0 flex-1 text-sm font-semibold text-up">เลือกรถตามหมายเลขทะเบียน
                 <select name="vehicle_id" data-vehicle-filter-select <?= $vehicles===[] ? 'disabled' : '' ?> class="mt-2 min-h-11 w-full rounded-xl border border-up-200 bg-white px-3 text-base text-slate-900 focus:border-up focus:outline-none focus:ring-2 focus:ring-up-200">
@@ -34,6 +36,15 @@ $monthUrl=static fn(string $value):string=>'/bookings/calendar?'.http_build_quer
                 </select>
             </label>
         </form>
+        <label class="mt-4 block text-sm font-semibold text-up">เลือกพนักงานขับรถ
+            <select name="driver_user_id" form="calendar-request-form" data-calendar-driver required <?= empty($drivers) ? 'disabled' : '' ?> class="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-up focus:outline-none focus:ring-2 focus:ring-up-200">
+                <?php if (empty($drivers)): ?><option value="" selected>ไม่มีพนักงานขับรถที่เปิดใช้งาน</option><?php else: ?>
+                    <?php foreach ($drivers as $driver): ?><option value="<?= e((string)$driver['user_id']) ?>" <?= (int)($selectedDriverId??0)===(int)$driver['user_id']?'selected':'' ?>><?= e((string)$driver['display_name']) ?></option><?php endforeach; ?>
+                <?php endif; ?>
+            </select>
+        </label>
+        <?php if (empty($drivers)): ?><p role="status" class="mt-2 text-sm text-amber-800">ยังไม่มีบัญชีพนักงานขับรถที่เปิดใช้งานและเชื่อมโยงครบ</p><?php endif; ?>
+        </div>
         <?php if ($vehicles===[] && !$vehicleUnavailable): ?><p class="mb-4 text-sm text-slate-700">ยังไม่มีรถตู้ในระบบ</p><?php endif; ?>
         <?php if ($vehicleUnavailable): ?><p class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">ยังโหลดรายการรถไม่ได้ โปรดตรวจสิทธิ์อ่านข้อมูลรถของบัญชี Runtime</p><?php endif; ?>
         <?php if ($selectedVehicle!==null): ?><p class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">คำขอที่ยื่นแล้วกันช่วงเวลาของรถคันนี้ชั่วคราวจนกว่าจะมีผลพิจารณา</p><?php endif; ?>
@@ -47,7 +58,8 @@ $monthUrl=static fn(string $value):string=>'/bookings/calendar?'.http_build_quer
         <p class="mt-3 text-xs leading-5 text-slate-600">สถานะคำร้องอ้างอิง Workflow ล่าสุด อนุมัติแล้วไม่ได้หมายถึงจัดรถหรือคนขับแล้ว ข้อมูลจัดรถแสดงแยกต่างหาก การตรวจรถว่างและเวลาซ้อนใช้กฎเดิม</p>
         <?php if ($error!==null): ?><p role="alert" class="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"><?= e($error) ?></p><?php endif; ?>
         <form id="calendar-month-form" action="/bookings/calendar" method="get"></form>
-        <form action="/form-preview" method="get" data-booking-form-link data-calendar-today="<?= e($today) ?>" data-booking-can-submit="<?= $canPrepareForm ? 'true' : 'false' ?>" class="mt-5">
+        <?php if (($selectedDriverId??null)!==null): ?><input type="hidden" form="calendar-month-form" name="driver_user_id" value="<?= e((string)$selectedDriverId) ?>" data-preserve-driver><?php endif; ?>
+        <form id="calendar-request-form" action="/form-preview" method="get" data-booking-form-link data-calendar-today="<?= e($today) ?>" data-booking-can-submit="<?= $canPrepareForm ? 'true' : 'false' ?>" class="mt-5">
         <?php if ($vehicleId!==null): ?><input type="hidden" name="vehicle_id" value="<?= e((string)$vehicleId) ?>"><?php endif; ?>
         <input type="hidden" name="start" value="" data-booking-start>
         <input type="hidden" name="end" value="" data-booking-end>
@@ -82,19 +94,27 @@ $monthUrl=static fn(string $value):string=>'/bookings/calendar?'.http_build_quer
                 $selectedDay=!$isPast && $dates['start_date']!=='' && $dates['end_date']!=='' && $day['date']>=$dates['start_date'] && $day['date']<=$dates['end_date'];
                 $params=['month'=>$month,'start_date'=>$day['date'],'end_date'=>$day['date'],'start_time'=>$dates['start_time'],'end_time'=>$dates['end_time']];
                 if ($vehicleId!==null) $params['vehicle_id']=$vehicleId;
+                if (($selectedDriverId??null)!==null) $params['driver_user_id']=$selectedDriverId;
+                $requestEvents=[];$requestDots=[];
+                foreach($day['requests']??[] as $request) {
+                    [, $dot]=\App\Modules\Booking\OfficerBookingDisplay::status((string)($request['workflow_status']??''));
+                    $requestDots[$dot]=true;
+                    if(isset($request['start_time'],$request['end_time']))$requestEvents[]=['color'=>$dot,'start'=>(string)$request['start_time'],'end'=>(string)$request['end_time']];
+                }
+                $requestEventsJson=json_encode($requestEvents,JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_QUOT|JSON_THROW_ON_ERROR);
             ?>
-            <a role="link" data-calendar-day="<?= e($day['date']) ?>" data-calendar-today="<?= e($today) ?>" <?php if (!$isPast): ?>href="<?= e('/bookings/calendar?'.http_build_query($params).'#availability-form') ?>"<?php else: ?>aria-disabled="true" tabindex="-1"<?php endif; ?> class="flex min-h-[72px] min-w-0 flex-col rounded-xl border p-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-up sm:min-h-[80px] sm:p-1.5 <?= $day['date']===$today ? 'ring-2 ring-up ring-offset-2 ' : '' ?><?= $selectedDay ? 'border-2 border-amber-500 ' : '' ?><?= e($dayColor) ?>" aria-current="<?= $day['date']===$today ? 'date' : 'false' ?>" aria-label="<?= e($day['date'].' '.$description.($selectedDay?' วันที่เลือก':'')) ?>">
+            <a role="link" data-calendar-day="<?= e($day['date']) ?>" data-calendar-today="<?= e($today) ?>" data-calendar-requests="<?= e($requestEventsJson) ?>" <?php if (!$isPast): ?>href="<?= e('/bookings/calendar?'.http_build_query($params).'#availability-form') ?>"<?php else: ?>aria-disabled="true" tabindex="-1"<?php endif; ?> class="flex min-h-[72px] min-w-0 flex-col rounded-xl border p-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-up sm:min-h-[80px] sm:p-1.5 <?= $day['date']===$today ? 'ring-2 ring-up ring-offset-2 ' : '' ?><?= $selectedDay ? 'border-2 border-amber-500 ' : '' ?><?= e($dayColor) ?>" aria-current="<?= $day['date']===$today ? 'date' : 'false' ?>" aria-label="<?= e($day['date'].' '.$description.($selectedDay?' วันที่เลือก':'')) ?>">
                 <strong class="text-xs leading-4 sm:text-sm <?= e($dayNumberClass) ?>"><?= e((string)(int)substr($day['date'],-2)) ?></strong>
-                <?php foreach ($day['requests'] ?? [] as $request): ?>
-                <?php [$label,$dot]=\App\Modules\Booking\OfficerBookingDisplay::status($request['workflow_status']); ?>
-                <span data-calendar-request="<?= e((string)$request['booking_id']) ?>" class="mt-1 flex min-w-0 items-start gap-1 text-[11px] leading-4" style="overflow-wrap:anywhere"><span aria-hidden="true" class="mt-1 size-2 shrink-0 rounded-full <?= e($dot) ?>"></span><span><?= e($label) ?></span></span>
-                <?php endforeach; ?>
-                <?php if (($day['confirmed'] ?? 0)>0): ?><span class="mt-1 text-[11px] leading-4">จัดรถแล้ว <?= e((string)$day['confirmed']) ?> รายการ</span><?php endif; ?>
+                <span class="mt-1 flex min-h-3 items-center gap-1" aria-hidden="true"><?php foreach(array_keys($requestDots) as $dot): ?><span class="size-2 rounded-full <?= e($dot) ?>"></span><?php endforeach; ?></span>
             </a>
             <?php endforeach; ?>
         </div>
         </div>
         <?php endif; ?>
+        <div data-calendar-time-popup hidden role="tooltip" aria-live="polite" class="calendar-time-popup rounded-xl border border-up-200 bg-white text-slate-900 shadow-xl">
+            <p data-calendar-time-popup-date class="border-b border-up-100 bg-up-50 px-3 py-2 text-sm font-bold text-up"></p>
+            <div data-calendar-time-popup-items class="max-h-56 overflow-y-auto p-2"></div>
+        </div>
         <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label class="text-sm font-semibold">วันเริ่ม<div class="mt-2"><input type="text" name="start_date_display" value="<?= e($toDisplayDate($dates['start_date'])) ?>" placeholder="วว/ดด/ปปปป" inputmode="numeric" autocomplete="off" required pattern="\d{2}/\d{2}/\d{4}" data-date-display class="min-h-12 w-full rounded-xl border border-slate-300 bg-white p-3 text-base focus:border-up focus:outline-none focus:ring-2 focus:ring-up-200"><input type="hidden" name="start_date" value="<?= e($toIsoDate($dates['start_date'])) ?>" data-date-value><input type="hidden" min="<?= e($today) ?>" value="<?= e($toIsoDate($dates['start_date'])) ?>" data-date-picker></div></label>
         <label class="text-sm font-semibold">เวลาเริ่ม<div class="mt-2"><input type="text" name="start_time_display" value="<?= e($toTime($dates['start_time'])) ?>" placeholder="08:00" inputmode="numeric" autocomplete="off" required pattern="(?:[01]\d|2[0-3]):[0-5]\d" data-time-display class="min-h-12 w-full rounded-xl border border-slate-300 bg-white p-3 text-base focus:border-up focus:outline-none focus:ring-2 focus:ring-up-200"><input type="hidden" name="start_time" value="<?= e($toTime($dates['start_time'])) ?>" data-time-value></div></label>

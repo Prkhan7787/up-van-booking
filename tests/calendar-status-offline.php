@@ -34,6 +34,8 @@ foreach(['db'=>$pdo,'scheduleReadable'=>true,'requestedVehicleEnabled'=>true,'ac
 $repo=new class($read) implements VehicleCalendarRepository {
     public function __construct(private PdoVehicleCalendarRepository $read) {}
     public function activeVehicles():array {return [['id'=>7,'label'=>'fixture 7','registration_number'=>'TEST 7','passenger_capacity'=>12,'is_active'=>1],['id'=>8,'label'=>'fixture 8','registration_number'=>'TEST 8','passenger_capacity'=>12,'is_active'=>1]];}
+    public function activeDriverAccounts():array {return [];}
+    public function activeAccountDisplayName(int $userId):?string {return null;}
     public function activeVehicle(int $id):?array {foreach($this->activeVehicles() as $vehicle)if($vehicle['id']===$id)return $vehicle;return null;}
     public function monthWindows(int $id,string $a,string $b):array {return $this->read->monthWindows($id,$a,$b);}
     public function available(int $id,BookingCalendarWindow $window):bool {return $this->read->available($id,$window);}
@@ -84,13 +86,19 @@ foreach(['submitted','under_review','awaiting_assignment','closed_rejected'] as 
 ob_start();(new App\Controllers\BookingCalendarController(null,$service))->index($admin);$workflowPage=ob_get_clean();
 foreach (['รอตรวจสอบ'=>'bg-yellow-500','อนุมัติแล้ว'=>'bg-green-600','ไม่อนุมัติ'=>'bg-red-600'] as $label=>$color) statusCheck(str_contains($workflowPage,$label) && str_contains($workflowPage,$color),'workflow label and color rendered: '.$label);
 statusCheck(!str_contains($workflowPage,'รอการลงนาม'),'retired signing status is absent from calendar and legend');
-statusCheck(substr_count($workflowPage,'data-calendar-request=')===4,'render all four requests on the same day');
+statusCheck(substr_count($workflowPage,'data-calendar-request=')===0 && substr_count($workflowPage,'data-calendar-requests=')===30,'calendar stores per-day popup data without individual request identifiers');
+foreach(['yellow-500','green-600','red-600'] as $color)statusCheck(substr_count($workflowPage,'size-2 rounded-full bg-'.$color)===1,'day cell renders one status dot: '.$color);
 $days=$month();
 statusCheck(count($days[13]['requests'])===4,'all four workflows coexist on the same day');
+statusCheck($days[13]['requests'][0]['start_time']==='08:00' && $days[13]['requests'][0]['end_time']==='12:00' && !array_key_exists('booking_id',$days[13]['requests'][0]),'popup interval uses Bangkok time and omits booking identifiers');
 statusCheck($days[12]['requests']===[],'empty day has no synthetic event');
 $pdo->requests[0]['workflow_status']='closed_rejected';
 statusCheck($month()[13]['requests'][0]['workflow_status']==='closed_rejected','reload reflects changed workflow');
 $pdo->requests=[array_replace($request,['booking_id'=>9,'start_at'=>'2026-11-14 16:00:00','end_at'=>'2026-11-15 01:00:00'])];
 $days=$month();statusCheck(count($days[13]['requests'])===1 && count($days[14]['requests'])===1,'multi-day request appears on both Bangkok days');
+statusCheck($days[13]['requests'][0]['start_time']==='23:00' && $days[13]['requests'][0]['end_time']==='24:00' && $days[14]['requests'][0]['start_time']==='00:00' && $days[14]['requests'][0]['end_time']==='08:00','cross-midnight popup windows are clipped at Bangkok midnight');
+$submissionSource=file_get_contents(dirname(__DIR__).'/app/Repositories/PdoBookingSubmissionRepository.php');
+statusCheck(str_contains($submissionSource,"'closed_rejected'") && str_contains($submissionSource,'requested_start_at<:ends AND requested_end_at>:starts'),'submission conflict check blocks rejected requests with half-open intervals');
+statusCheck(str_contains($source,'BookingSoftDelete::available') && str_contains($source,'$this->activeRequest'),'calendar queries honor soft-delete filtering');
 
 echo "PASS: $checks calendar status checks; real repository classification with fake PDO; no database access.\n";

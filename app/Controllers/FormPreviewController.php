@@ -33,15 +33,16 @@ final class FormPreviewController
         $examples = require dirname(__DIR__, 2) . '/resources/fixtures/form-preview.php';
         $example = $_GET['example'] ?? 'blank';
         if (!is_string($example) || !isset($examples[$example])) $example = 'blank';
-        $contextKeys=['vehicle_id','vehicle_label','vehicle_registration','start','end','origin','destination','origin_source','destination_source','origin_lat','origin_lng','destination_lat','destination_lng','route_outbound_m','route_return_m','route_duration_ms','route_return_duration_ms'];
-        $hasTransfer=array_intersect($contextKeys,array_keys($_GET))!==[];
+        $contextKeys=['vehicle_id','vehicle_label','vehicle_registration','driver_user_id','start','end','origin','destination','origin_source','destination_source','origin_lat','origin_lng','destination_lat','destination_lng','route_outbound_m','route_return_m','route_duration_ms','route_return_duration_ms'];
+        $hasTransfer=!isset($_GET['resume']) && array_intersect($contextKeys,array_keys($_GET))!==[];
+        if($hasTransfer)$formPermissions['previewNotice']='';
         $hasCalculationTransfer=array_intersect(['route_outbound_m','route_return_m','route_duration_ms','route_return_duration_ms'],array_keys($_GET))!==[];
         if($hasCalculationTransfer && !$policy->allows($actor->roles,'travel_estimate.view'))throw new AuthorizationException();
         // The one user-facing sample action points to the completed fixture.
         $exampleReadOnly=!$hasTransfer && $example==='completed';
         // Sample fixtures are for viewing/printing only; never expose a submit action or key.
         $formPermissions['canSubmit']=$formPermissions['canSubmit'] && !$exampleReadOnly;
-        $formData=$hasTransfer?[]:$examples[$example];$transferContext=null;$travelSnapshot=null;$transferError=null;
+        $formData=$hasTransfer?[]:$examples[$example];$transferContext=null;$travelSnapshot=null;$travelContext=null;$transferError=null;$driverAccounts=[];$selectedDriverId=null;
         if ($hasTransfer) {
             try {
                 $vehicleId=$_GET['vehicle_id']??null;
@@ -51,8 +52,15 @@ final class FormPreviewController
                 $vehicleLabel=(string)$vehicle['label'];
                 $vehicleRegistration=VehicleRegistrationDisplay::format($vehicle['registration_number']??null,$vehicle['registration_province']??null);
                 $vehicleProvince=(string)($vehicle['registration_province']??'');
-                $formData=['vehicle_registration'=>$vehicleRegistration];
-                $transferContext=['vehicle_id'=>(int)$vehicleId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince];
+                $rawDriver=$_GET['driver_user_id']??null;
+                if(!is_string($rawDriver)||!ctype_digit($rawDriver)||strlen($rawDriver)>10||(int)$rawDriver<1)throw new \InvalidArgumentException('DRIVER_ID_INVALID');
+                $selectedDriverId=(int)$rawDriver;$driverAccounts=$vehicles->drivers($actor);$driverName=null;
+                foreach($driverAccounts as $driverAccount)if((int)$driverAccount['user_id']===$selectedDriverId){$driverName=(string)$driverAccount['display_name'];break;}
+                if($driverName===null)throw new \InvalidArgumentException('DRIVER_UNAVAILABLE');
+                $requesterName=$vehicles->accountDisplayName($actor,$actor->userId);
+                if($requesterName===null)throw new \InvalidArgumentException('REQUESTER_UNAVAILABLE');
+                $formData=['vehicle_registration'=>$vehicleRegistration,'requester_name'=>$requesterName,'driver_name'=>$driverName];
+                $transferContext=['vehicle_id'=>(int)$vehicleId,'driver_user_id'=>$selectedDriverId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince];
                 if($hasCalculationTransfer) {
                     $window=BookingCalendarWindow::fromTravelQuery($_GET);
                     if(substr($window->startLocal,0,10)<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Bangkok')))->format('Y-m-d'))throw new \InvalidArgumentException('TRAVEL_DATE_IN_PAST');
@@ -60,6 +68,7 @@ final class FormPreviewController
                     if(!is_string($fuelType) || ($fuelType!=='' && !FuelTypeCatalog::contains($fuelType)))throw new \InvalidArgumentException('FUEL_TYPE_INVALID');
                     $travelSnapshot=TravelSnapshot::preview($_GET,$fuelType);
                     if($travelSnapshot===null)throw new \InvalidArgumentException('TRAVEL_PREVIEW_INVALID');
+                    $travelContext=TravelSnapshot::requestContext($_GET);
                     $startDate=substr($window->startLocal,0,10);$endDate=substr($window->endLocal,0,10);
                     $formData=[
                         'vehicle_registration'=>$vehicleRegistration,
@@ -67,20 +76,23 @@ final class FormPreviewController
                         'departure_date'=>self::thaiDate($startDate),'departure_time'=>substr($window->startLocal,11,5),
                         'return_date'=>self::thaiDate($endDate),'return_time'=>substr($window->endLocal,11,5),
                     ];
-                    $transferContext=['vehicle_id'=>(int)$vehicleId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince,
+                    $transferContext=['vehicle_id'=>(int)$vehicleId,'driver_user_id'=>$selectedDriverId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince,
                         'origin'=>$travelSnapshot['origin'],'start'=>$window->startLocal,'end'=>$window->endLocal];
                 } elseif(isset($_GET['start'],$_GET['end'],$_GET['origin'],$_GET['destination'],$_GET['origin_lat'],$_GET['origin_lng'],$_GET['destination_lat'],$_GET['destination_lng'])) {
                     $window=BookingCalendarWindow::fromTravelQuery($_GET);
                     foreach(['origin_lat'=>[-90,90],'destination_lat'=>[-90,90],'origin_lng'=>[-180,180],'destination_lng'=>[-180,180]] as $key=>[$min,$max]) { $v=$_GET[$key]; if(!is_string($v)||!is_numeric($v)||(float)$v<$min||(float)$v>$max) throw new \InvalidArgumentException('LOCATION_INVALID'); }
                     if(substr($window->startLocal,0,10)<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Bangkok')))->format('Y-m-d'))throw new \InvalidArgumentException('CALENDAR_DATE_IN_PAST');
                     $origin=self::transferLocation($_GET['origin'],$_GET['origin_source']??null,160); $destination=self::transferLocation($_GET['destination'],$_GET['destination_source']??null,500);
+                    $travelContext=TravelSnapshot::requestContext($_GET);
                     $formData=['vehicle_registration'=>$vehicleRegistration,'destination'=>$destination,'departure_date'=>self::thaiDate(substr($window->startLocal,0,10)),'departure_time'=>substr($window->startLocal,11,5),'return_date'=>self::thaiDate(substr($window->endLocal,0,10)),'return_time'=>substr($window->endLocal,11,5)];
-                    $transferContext=['vehicle_id'=>(int)$vehicleId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince,'origin'=>$origin,'start'=>$window->startLocal,'end'=>$window->endLocal];
+                    $transferContext=['vehicle_id'=>(int)$vehicleId,'driver_user_id'=>$selectedDriverId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince,'origin'=>$origin,'start'=>$window->startLocal,'end'=>$window->endLocal];
                 } else throw new \InvalidArgumentException('TRANSFER_SELECTION_REQUIRED');
+                $formData['requester_name'] = $requesterName;
+                $formData['driver_name'] = $driverName;
             } catch (\InvalidArgumentException) {
-                http_response_code(422);$formData=[];$transferContext=null;$travelSnapshot=null;$transferError='ข้อมูลรถ วันเวลา หรือสถานที่ใน URL ไม่ครบหรือไม่ถูกต้อง โปรดกลับไปเลือกข้อมูลจากขั้นตอนก่อนหน้า';
+                http_response_code(422);$formData=[];$transferContext=null;$travelSnapshot=null;$travelContext=null;$transferError='ข้อมูลรถ วันเวลา หรือสถานที่ใน URL ไม่ครบหรือไม่ถูกต้อง โปรดกลับไปเลือกข้อมูลจากขั้นตอนก่อนหน้า';
             } catch (\Throwable) {
-                http_response_code(422);$formData=[];$travelSnapshot=null;$transferContext=null;$transferError='ข้อมูลรถ วันเวลา หรือสถานที่ไม่ถูกต้อง โปรดกลับไปเลือกข้อมูลใหม่';
+                http_response_code(422);$formData=[];$travelSnapshot=null;$transferContext=null;$travelContext=null;$transferError='ข้อมูลรถ วันเวลา หรือสถานที่ไม่ถูกต้อง โปรดกลับไปเลือกข้อมูลใหม่';
             }
         }
         // Approval fields are fixture-owned, never URL-owned, and are omitted for roles without decision authority.
@@ -96,8 +108,18 @@ final class FormPreviewController
         $draftVersion = (int)($draft['version'] ?? 0);
         if (!$exampleReadOnly && isset($_GET['resume']) && $draft && !$transferError) {
             $formData = array_replace($formData, $draft['fields']);
+            if(is_array($draft['travel_context']??null))$travelContext=TravelSnapshot::requestContext($draft['travel_context']);
+            $draftDriverId=$draft['driver_user_id']??null;
+            if(is_int($draftDriverId)&&$draftDriverId>0) {
+                try {
+                    $vehicles=$this->vehicleCalendar??\App\Services\VehicleCalendarFactory::create();
+                    $driverAccounts=$vehicles->drivers($actor);$driverName=null;
+                    foreach($driverAccounts as $driverAccount)if((int)$driverAccount['user_id']===$draftDriverId){$driverName=(string)$driverAccount['display_name'];break;}
+                    if($driverName!==null){$selectedDriverId=$draftDriverId;$formData['driver_name']=$driverName;$transferContext=['vehicle_id'=>(int)($draft['vehicle_id']??0),'driver_user_id'=>$draftDriverId];}
+                } catch (\Throwable) { $selectedDriverId=null; }
+            }
         }
-        View::render('form-preview', ['draftVersion'=>$draftVersion,'draftVehicle'=>$draft['vehicle_id'] ?? '', 'formData'=>$formData,'example'=>$hasTransfer?'':$example,'exampleReadOnly'=>$exampleReadOnly,'transferContext'=>$transferContext,'travelSnapshot'=>$travelSnapshot,'transferError'=>$transferError,'formPermissions'=>$formPermissions,'submissionGateOpen'=>\App\Core\BookingRuntimeFeature::submissionEnabled(),'canClearSessionDraft'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.draft.clear_own') && $draftVersion>0 && !$exampleReadOnly,'csrfToken'=>$csrfToken,'submissionKey'=>$submissionKey]);
+        View::render('form-preview', ['draftVersion'=>$draftVersion,'draftVehicle'=>$draft['vehicle_id'] ?? '', 'driverAccounts'=>$driverAccounts,'selectedDriverId'=>$selectedDriverId,'formData'=>$formData,'example'=>$hasTransfer?'':$example,'exampleReadOnly'=>$exampleReadOnly,'transferContext'=>$transferContext,'travelSnapshot'=>$travelSnapshot,'travelContext'=>$travelContext,'transferError'=>$transferError,'formPermissions'=>$formPermissions,'documentBack'=>$policy->landingPath($actor->roles),'submissionGateOpen'=>\App\Core\BookingRuntimeFeature::submissionEnabled(),'canClearSessionDraft'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.draft.clear_own') && $draftVersion>0 && !$exampleReadOnly,'csrfToken'=>$csrfToken,'submissionKey'=>$submissionKey]);
     }
 
     public function saveDraft(AuthenticatedPrincipal $actor): void
@@ -110,8 +132,19 @@ final class FormPreviewController
             $fields = \App\Modules\Booking\A4RequestSnapshot::restore(\App\Modules\Booking\A4RequestSnapshot::encode($_POST));
             $vehicle = $_POST['vehicle_id'] ?? '';
             if (!is_string($vehicle) || !preg_match('/^\d{0,10}$/D', $vehicle)) throw new \InvalidArgumentException();
-        } catch (\InvalidArgumentException) { http_response_code(422); return; }
-        $_SESSION['request_form_draft'][$actor->userId] = ['fields'=>$fields, 'vehicle_id'=>$vehicle, 'version'=>$current+1];
+            $travelContext=null;
+            if(array_key_exists('travel_context',$_POST)){
+                if(!is_array($_POST['travel_context']))throw new \InvalidArgumentException();
+                $travelContext=TravelSnapshot::requestContext($_POST['travel_context']);
+                if($travelContext===null)throw new \InvalidArgumentException();
+            }
+            $rawDriver=$_POST['driver_user_id']??null;
+            if(!is_string($rawDriver)||!ctype_digit($rawDriver)||strlen($rawDriver)>10||(int)$rawDriver<1)throw new \InvalidArgumentException();
+            $driverId=(int)$rawDriver;$vehicles=$this->vehicleCalendar??\App\Services\VehicleCalendarFactory::create();
+            $available=false;foreach($vehicles->drivers($actor) as $driver)if((int)$driver['user_id']===$driverId){$available=true;break;}
+            if(!$available)throw new \InvalidArgumentException();
+        } catch (\InvalidArgumentException|\RuntimeException) { http_response_code(422); return; }
+        $_SESSION['request_form_draft'][$actor->userId] = ['fields'=>$fields, 'vehicle_id'=>$vehicle, 'driver_user_id'=>$driverId, 'travel_context'=>$travelContext, 'version'=>$current+1];
         header('Content-Type: application/json');
         echo json_encode(['version'=>$current+1], JSON_THROW_ON_ERROR);
     }

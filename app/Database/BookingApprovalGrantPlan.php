@@ -18,6 +18,7 @@ final class BookingApprovalGrantPlan
         'approval_decisions'=>['SELECT'=>['booking_request_id','outcome']],
         'booking_notifications'=>['INSERT'=>['booking_request_id','outcome','channel','notified_at','notified_by']],
     ]];
+    public const DRIVER_ASSIGNMENT = ['tables'=>['vehicle_assignments'=>['INSERT'=>['booking_request_id','vehicle_id','driver_id','starts_at','ends_at','assigned_by','updated_by']]]];
     public const DRAFT = ['tables'=>['booking_requests'=>['UPDATE'=>['a4_request_data','version','updated_by']],
         'audit_logs'=>['INSERT'=>['user_id','action','entity_type','entity_id','metadata']]]];
 
@@ -38,8 +39,13 @@ final class BookingApprovalGrantPlan
             'booking_status_history'=>['INSERT'=>['booking_request_id','from_status','to_status','changed_by','booking_version']],
             'audit_logs'=>['INSERT'=>['user_id','action','entity_type','entity_id','metadata']],
             'vehicles'=>['UPDATE'=>['updated_by'],'SELECT'=>['id','is_active','passenger_capacity']],
-            'vehicle_assignments'=>['SELECT'=>['id','vehicle_id','status','starts_at','ends_at']],
+            'vehicle_assignments'=>['SELECT'=>['id','booking_request_id','vehicle_id','driver_id','status','starts_at','ends_at']],
+            'drivers'=>['SELECT'=>['id','user_id','is_active'],'UPDATE'=>['user_id']],
+            'users'=>['SELECT'=>['display_name','is_active']],
+            'user_roles'=>['SELECT'=>['user_id','role_id']],
+            'roles'=>['SELECT'=>['id','name']],
         ]];
-        return BookingCapabilityGrantGuard::merge(BookingOfficerReadGrantPlan::rules(true), BookingSoftDelete::READ_GRANTS, $transition, $plan);
+        $assignmentWrite=$capability==='officer_result'?self::DRIVER_ASSIGNMENT:['tables'=>[]];
+        return BookingCapabilityGrantGuard::merge(BookingOfficerReadGrantPlan::rules(true), BookingSoftDelete::READ_GRANTS, $transition, $assignmentWrite, $plan);
     }
 }

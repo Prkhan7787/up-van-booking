@@ -2,8 +2,15 @@
 declare(strict_types=1);
 $workspaceAuthenticated=$workspaceAuthenticated ?? false;
 $workspaceRoles=$workspaceRoles ?? [];
+$driverWelcomePending=false;
+if (session_status() === PHP_SESSION_ACTIVE && array_key_exists('driver_welcome_pending', $_SESSION)) {
+    $driverWelcomePending=$workspaceAuthenticated
+        && in_array('driver', $workspaceRoles, true)
+        && $_SESSION['driver_welcome_pending'] === true;
+    unset($_SESSION['driver_welcome_pending']);
+}
 $mainWidth=match($activeNav ?? '') {
-    'dashboard'=>'max-w-5xl',
+    'dashboard'=>'max-w-7xl',
     'booking'=>'max-w-6xl',
     default=>'max-w-7xl',
 };
@@ -14,12 +21,12 @@ $mainWidth=match($activeNav ?? '') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($pageTitle ?? 'พื้นที่ทำงาน') ?> | UP Van Booking</title>
-    <link rel="stylesheet" href="/assets/app.css?v=custom-date-picker-20261203-3">
+    <link rel="stylesheet" href="/assets/app.css?v=ui-design-20261214-2">
     <link rel="stylesheet" href="/assets/sweetalert2.min.css">
     <script src="/assets/sweetalert2.min.js" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
-    <script src="/assets/app.js?v=custom-date-picker-20261203-3" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
+    <script src="/assets/app.js?v=calendar-picker-20261214-1" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900">
+<body class="workspace-shell min-h-screen bg-slate-50 text-slate-900"<?= $driverWelcomePending ? ' data-driver-welcome="true"' : '' ?>>
 <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3">ข้ามไปยังเนื้อหา</a>
 <?php require dirname(__DIR__) . '/partials/navigation.php'; ?>
 <?php if (!$workspaceAuthenticated): ?>
@@ -35,6 +42,6 @@ $mainWidth=match($activeNav ?? '') {
         <?= $contentHtml ?>
     </main>
 </div>
-<footer class="mx-auto max-w-7xl px-4 pb-8 text-sm text-slate-600 sm:px-6 lg:px-8">UP Van Booking · มหาวิทยาลัยพะเยา</footer>
+<footer class="workspace-footer mx-auto max-w-7xl px-4 pb-8 text-sm text-slate-600 sm:px-6 lg:px-8">UP Van Booking · มหาวิทยาลัยพะเยา</footer>
 </body>
 </html>

@@ -113,19 +113,23 @@ $limiter = new LoginRateLimiter($store, str_repeat('h', 40));
 $events = new MemoryAuthEvents();
 $sessions = new SessionManager();
 $service = new AuthService($repository, $limiter, $hasher, $sessions, $events);
-$emailRejected = false;
-try { $service->login('contact@example.test', 'local-test-passphrase', '127.0.0.1'); }
-catch (AuthenticationException $error) { $emailRejected = $error->getMessage() === 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'; }
-authCheck($emailRejected && $sessions->claims() === null, 'Email with a correct password cannot authenticate and receives the generic username/password error');
-authCheck($repository->loginLookups === [], 'Email identifiers are rejected before account lookup, even when the repository would return a valid account');
+$emailPrincipal = $service->login(' Contact@Example.Test ', 'local-test-passphrase', '127.0.0.1');
+authCheck($emailPrincipal->userId === 91 && $repository->loginLookups === ['contact@example.test'], 'Email login normalizes case and resolves the existing account');
+$sessions->invalidateAuthentication();
+$repository->loginLookups = [];
 $_SESSION['pre_auth_marker'] = 'discard-on-login';
 $oldSessionId = session_id();
-$principal = $service->login(' Request.User-1 ', 'local-test-passphrase', '127.0.0.1');
-authCheck($repository->loginLookups === ['request.user-1'], 'Valid username authenticates using normalized username only');
+$principal = $service->login(' Request.User@example.test ', 'local-test-passphrase', '127.0.0.1');
+authCheck($repository->loginLookups === ['request.user@example.test'], 'Email login accepts a normalized address');
 authCheck($principal->userId === 91 && session_id() !== $oldSessionId, 'Successful login regenerates session ID');
 authCheck(!isset($_SESSION['pre_auth_marker']) && isset($_SESSION['csrf_token']), 'Login clears prior session state and rotates CSRF');
 authCheck(!isset($_SESSION['auth']['roles']) && $_SESSION['auth']['auth_version'] === 4, 'Session stores minimal claims and no cached roles');
 authCheck($events->events[array_key_last($events->events)][0] === 'login.success', 'Successful login records a safe event');
+$repository->loginLookups = [];
+$usernameRejected = false;
+try { $service->login('request.user-1', 'local-test-passphrase', '127.0.0.1'); }
+catch (AuthenticationException) { $usernameRejected = true; }
+authCheck($usernameRejected && $repository->loginLookups === [], 'Local Login rejects Username identifiers without querying the account repository');
 
 $authMiddleware = new AuthenticationMiddleware($repository, $sessions, $events);
 $livePrincipal = $authMiddleware->principal();

@@ -11,15 +11,15 @@ use App\Modules\Booking\{A4RequestSnapshot,BookingApprovalRepository,BookingAppr
 
 final class ApprovalFixture implements BookingApprovalRepository
 {
-    public array $rows = [], $reviews = [], $decisions = [], $history = [], $audits = [], $locks = [], $notifications = [], $officerResults = [];
+    public array $rows = [], $reviews = [], $decisions = [], $history = [], $audits = [], $locks = [], $notifications = [], $officerResults = [], $assignments = [];
     public bool $conflict = false, $auditFailure = false, $vehicleActive = true;
 
     public function transaction(callable $operation): mixed
     {
-        $before = [$this->rows,$this->reviews,$this->decisions,$this->history,$this->audits,$this->notifications,$this->officerResults];
+        $before = [$this->rows,$this->reviews,$this->decisions,$this->history,$this->audits,$this->notifications,$this->officerResults,$this->assignments];
         try { return $operation(); }
         catch (Throwable $error) {
-            [$this->rows,$this->reviews,$this->decisions,$this->history,$this->audits,$this->notifications,$this->officerResults] = $before;
+            [$this->rows,$this->reviews,$this->decisions,$this->history,$this->audits,$this->notifications,$this->officerResults,$this->assignments] = $before;
             throw $error;
         }
     }
@@ -30,6 +30,11 @@ final class ApprovalFixture implements BookingApprovalRepository
     }
     public function hasRequestConflict(int $id, string $start, string $end, ?int $excludeBookingId = null): bool { return $this->conflict; }
     public function hasAssignmentConflict(int $id, string $start, string $end): bool { return false; }
+    public function lockDriverUser(int $userId): ?array { return $userId===77?['driver_id'=>9,'display_name'=>'นาย คนขับทดสอบ']:null; }
+    public function hasDriverConflict(int $userId,string $start,string $end,?int $excludeBookingId=null): bool { return false; }
+    public function createDriverAssignment(int $bookingId,int $vehicleId,int $driverId,string $startUtc,string $endUtc,int $actorId): void {
+        $this->assignments[]=['booking'=>$bookingId,'vehicle'=>$vehicleId,'driver'=>$driverId,'start'=>$startUtc,'end'=>$endUtc,'actor'=>$actorId];
+    }
     public function officerDetail(int $id): ?array { return $this->rows[$id] ?? null; }
     public function officerEditSnapshot(int $id): ?array { return $this->officerDetail($id); }
     public function lockOfficerEditableRequest(int $id): ?array { $this->locks[] = 'request'; return $this->officerDetail($id); }
@@ -43,7 +48,7 @@ final class ApprovalFixture implements BookingApprovalRepository
     {
         $this->audits[] = ['edit', $actorId, $changedFields];
     }
-    public function ownedList(int $owner, int $limit, int $offset): array
+    public function ownedList(int $owner, int $limit, int $offset, string $status='all'): array
     {
         return array_slice(array_filter($this->rows,fn($row)=>(int)$row['requester_id']===$owner),$offset,$limit);
     }
@@ -136,6 +141,7 @@ $row = [
     'travel_type'=>'outside_province','expense_source'=>'institute_budget','a4_request_data'=>A4RequestSnapshot::encode(['destination'=>'เชียงใหม่']),
 ];
 $post = [
+    'driver_user_id'=>'77',
     'vehicle_id'=>'14','requester_name'=>'ทดสอบ','requester_phone'=>'0801234567','destination'=>'เชียงใหม่','purpose'=>'ประชุม',
     'travel_type'=>'outside_province','expense_source'=>'institute_budget','passenger_count'=>'4',
     'departure_date'=>'2030-01-10','departure_time'=>'08:00','return_date'=>'2030-01-10','return_time'=>'17:00',
@@ -157,12 +163,14 @@ checkApproval(deniesApproval(fn()=>$resultService->submitOfficerResult($officer,
     && $resultRepo->officerResults===[] && $resultRepo->rows[11]['workflow_status']==='submitted','notification and staging roll back when audit fails');
 $resultRepo->auditFailure=false;
 $resultService->submitOfficerResult($officer,11,2,$resultPost);
+checkApproval(count($resultRepo->assignments)===1 && $resultRepo->assignments[0]['driver']===9 && $resultRepo->assignments[0]['actor']===3,
+    'approved result creates one assignment for the linked Driver profile in the same transaction');
 $resultRow=$resultRepo->rows[11];
 $resultSnapshot=json_decode($resultRow['a4_request_data'],true,32,JSON_THROW_ON_ERROR);
 $resultOwnerForm=RequesterA4Presenter::formData($resultRepo->ownedDetail(11,5), ownerView:true);
-checkApproval($resultRow['workflow_status']==='awaiting_assignment' && $resultRepo->officerResults[11]['outcome']==='approved'
+checkApproval($resultRow['workflow_status']==='assigned' && $resultRepo->officerResults[11]['outcome']==='approved'
     && $resultOwnerForm['approval_outcome']==='approved' && $resultOwnerForm['approver_position']==='ผู้พิจารณา',
-    'single result action publishes the officer outcome to the requester and prepares Section 3');
+    'approved officer result publishes to requester and assigns the selected Driver');
 checkApproval(($resultSnapshot['external_delivery']['status']??null)==='prepared_not_sent'
     && !isset($resultSnapshot['circulation']) && empty($resultSnapshot['signatures']) && $resultRepo->decisions===[]
     && $resultRepo->reviews===[]
@@ -187,10 +195,12 @@ checkApproval(!isset($routes['POST /director/approval-requests/decision'])
     && $routes['GET /director/approval-requests'][1]==='legacyIndex','retired actions and safe bookmarks');
 $policy=new App\Services\AuthorizationPolicy();
 foreach(['requester','vehicle_officer','approver','driver','admin'] as $role){
-    checkApproval($policy->allows([$role],'travel_estimate.view')===in_array($role,['vehicle_officer','admin'],true),'calculator role '.$role);
+    checkApproval($policy->allows([$role],'travel_estimate.view')===in_array($role,['vehicle_officer','approver','admin'],true),'calculator role '.$role);
     checkApproval(!$policy->allows([$role],'booking.decision'),'internal decision disabled for '.$role);
 }
 foreach($routes as $path=>$route){
     if(str_starts_with($path,'GET ') && isset($route[2])) checkApproval($policy->allows(['admin'],$route[2]),'admin read permission '.$path);
 }
+foreach(['vehicle_officer','approver','admin'] as $role) checkApproval($policy->allows([$role],'driver.dashboard.view') && $policy->allows([$role],'driver.schedule.view'),$role.' may access driver dashboard and schedule');
+checkApproval(!$policy->allows(['requester'],'driver.dashboard.view') && !$policy->allows(['requester'],'driver.schedule.view') && $policy->allows(['driver'],'driver.schedule.view'),'Requester stays denied while Driver keeps own-schedule permission');
 echo "PASS: $checks workflow checks\n";

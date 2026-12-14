@@ -67,7 +67,12 @@ $invoke=static function (OfficerBookingController $controller, App\Models\Authen
     finally { ob_end_clean(); }
 };
 $input=['_token'=>'fixture-token','booking_id'=>'7','booking_version'=>'2'];
-submitCheck($invoke($controller,$requester,$input)===403 && $invoke($controller,$director,$input)===403,'delete forbids requester and director');
+$directorFixture=new DeleteFixture();
+$directorController=new OfficerBookingController(null,null,new OfficerBookingDeletionService($directorFixture));
+submitCheck($invoke($controller,$requester,$input)===403
+    && $invoke($directorController,$director,$input)===200
+    && $directorFixture->row['deleted_by']===54,
+    'requester is denied while approver follows the current staff-delete policy');
 submitCheck($invoke($controller,$officer,['_token'=>'wrong']+$input)===419,'delete requires CSRF');
 submitCheck($invoke(new OfficerBookingController(),$admin,$input)===503,'closed delete gate fails before writes');
 submitCheck($invoke($controller,$officer,['booking_id'=>'0']+$input)===422,'delete validates request identity');

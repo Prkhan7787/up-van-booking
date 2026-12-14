@@ -9,6 +9,149 @@ let fontMeasurementReady = !document.fonts;
 const decisionRadios = [...paper.querySelectorAll('input[name="approval_outcome"]')].filter(input => !input.disabled);
 const rejectionReason = paper.querySelector('[data-approval-reason]');
 
+if (document.body.dataset.officerDriverEdit === 'true') {
+  const driverField = paper.querySelector('[data-officer-driver-field]');
+  const driverTrigger = driverField?.querySelector('[data-officer-driver-trigger]');
+  const driverPopover = driverField?.querySelector('[data-officer-driver-popover]');
+  const driverOptions = [...(driverPopover?.querySelectorAll('[data-officer-driver-option]') || [])];
+  const driverIdInput = document.querySelector('#booking-forward input[name="driver_user_id"]');
+  const driverNameInput = driverField?.querySelector('[data-officer-driver-name-input]');
+  const driverName = driverField?.querySelector('[data-officer-driver-name]');
+  const driverPrintValue = driverField?.querySelector('[data-officer-driver-print]');
+  const driverSaveStatus = document.querySelector('[data-officer-driver-save-status]');
+
+  if (driverField && driverTrigger && driverPopover && driverIdInput && driverNameInput && driverName && driverPrintValue) {
+    let savedDriverId = driverIdInput.value;
+    let savedDriverName = driverNameInput.value;
+
+    function positionDriverPopover() {
+      const fieldRect = driverField.getBoundingClientRect();
+      const gap = 4;
+      const margin = 8;
+      const width = Math.min(280, Math.max(fieldRect.width, window.innerWidth - margin * 2));
+      driverPopover.style.width = `${width}px`;
+      const left = Math.max(margin, Math.min(fieldRect.left, window.innerWidth - width - margin));
+      const height = driverPopover.getBoundingClientRect().height;
+      let top = fieldRect.bottom + gap;
+      if (top + height > window.innerHeight - margin && fieldRect.top - height - gap >= margin) {
+        top = fieldRect.top - height - gap;
+      } else {
+        top = Math.min(top, window.innerHeight - height - margin);
+      }
+      driverPopover.style.left = `${left}px`;
+      driverPopover.style.top = `${Math.max(margin, top)}px`;
+    }
+
+    function closeDriverPopover(restoreFocus = false) {
+      driverPopover.hidden = true;
+      driverTrigger.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) driverTrigger.focus();
+    }
+
+    function openDriverPopover() {
+      if (driverTrigger.disabled || driverOptions.length === 0) return;
+      driverPopover.hidden = false;
+      driverTrigger.setAttribute('aria-expanded', 'true');
+      positionDriverPopover();
+      const selected = driverOptions.find(option => option.getAttribute('aria-selected') === 'true') || driverOptions[0];
+      selected.focus();
+    }
+
+    driverTrigger.addEventListener('click', () => {
+      if (driverPopover.hidden) openDriverPopover();
+      else closeDriverPopover();
+    });
+    driverTrigger.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        openDriverPopover();
+      }
+    });
+
+    driverOptions.forEach((option, index) => {
+      option.addEventListener('click', () => {
+        const nextId = option.dataset.driverUserId || '';
+        const nextName = option.dataset.driverName || option.textContent.trim();
+        if (!/^\d+$/.test(nextId) || Number(nextId) <= 0) return;
+        if (nextId === savedDriverId) {
+          closeDriverPopover(true);
+          return;
+        }
+        driverIdInput.value = nextId;
+        driverNameInput.value = nextName;
+        driverName.textContent = nextName;
+        driverPrintValue.textContent = nextName;
+        driverOptions.forEach(candidate => candidate.setAttribute('aria-selected', String(candidate === option)));
+        driverIdInput.dispatchEvent(new Event('change', { bubbles: true }));
+        driverNameInput.dispatchEvent(new Event('input', { bubbles: true }));
+        closeDriverPopover(true);
+        driverTrigger.disabled = true;
+        if (driverSaveStatus) driverSaveStatus.textContent = 'กำลังบันทึกพนักงานขับรถ';
+
+        (async () => {
+          try {
+            const response = await fetch('/officer/booking-requests/update', {
+              method: 'POST',
+              body: new FormData(driverIdInput.form),
+              credentials: 'same-origin',
+              headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            const result = await response.json();
+            if (!response.ok || result.status !== 'updated') {
+              throw new Error(result.message || 'บันทึกพนักงานขับรถไม่สำเร็จ กรุณาตรวจสอบช่วงเวลาและสิทธิ์การแก้ไข');
+            }
+            const versionInput = driverIdInput.form.elements.namedItem('booking_version');
+            if (versionInput instanceof HTMLInputElement && result.version) versionInput.value = String(result.version);
+            savedDriverId = nextId;
+            savedDriverName = nextName;
+            if (driverSaveStatus) driverSaveStatus.textContent = 'บันทึกพนักงานขับรถแล้ว';
+          } catch (error) {
+            driverIdInput.value = savedDriverId;
+            driverNameInput.value = savedDriverName;
+            driverName.textContent = savedDriverName;
+            driverPrintValue.textContent = savedDriverName;
+            driverOptions.forEach(candidate => candidate.setAttribute('aria-selected', String(candidate.dataset.driverUserId === savedDriverId)));
+            driverIdInput.dispatchEvent(new Event('change', { bubbles: true }));
+            driverNameInput.dispatchEvent(new Event('input', { bubbles: true }));
+            const message = error instanceof Error ? error.message : 'บันทึกพนักงานขับรถไม่สำเร็จ';
+            if (driverSaveStatus) driverSaveStatus.textContent = message;
+            if (window.Swal) await window.Swal.fire({ icon: 'error', title: 'บันทึกพนักงานขับรถไม่สำเร็จ', text: message });
+          } finally {
+            driverTrigger.disabled = false;
+          }
+        })();
+      });
+      option.addEventListener('keydown', event => {
+        let nextIndex = index;
+        if (event.key === 'ArrowDown') nextIndex = (index + 1) % driverOptions.length;
+        else if (event.key === 'ArrowUp') nextIndex = (index - 1 + driverOptions.length) % driverOptions.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = driverOptions.length - 1;
+        else if (event.key === 'Escape') {
+          event.preventDefault();
+          closeDriverPopover(true);
+          return;
+        } else return;
+        event.preventDefault();
+        driverOptions[nextIndex].focus();
+      });
+    });
+
+    document.addEventListener('pointerdown', event => {
+      if (!driverField.contains(event.target)) closeDriverPopover();
+    }, true);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !driverPopover.hidden) closeDriverPopover(true);
+    });
+    window.addEventListener('resize', () => {
+      if (!driverPopover.hidden) positionDriverPopover();
+    });
+    window.addEventListener('scroll', () => {
+      if (!driverPopover.hidden) positionDriverPopover();
+    }, true);
+  }
+}
+
 if (sampleReadOnly) {
   // Keep the sample immutable as a form state, even if browser-side markup is re-rendered.
   paper.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]), textarea').forEach(input => { input.readOnly = true; });

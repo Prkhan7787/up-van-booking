@@ -35,9 +35,11 @@ final class AdminUserManagementController
         $this->renderAccounts($actor);
     }
 
-    private function renderAccounts(AuthenticatedPrincipal $actor, ?string $error=null, bool $driverFormError=false): void
+    private function renderAccounts(AuthenticatedPrincipal $actor, ?string $error=null): void
     {
         $model=$this->ui->adminUserManagementOptions();
+        $isAdmin=in_array('admin',$actor->roles,true);
+        $roleOptions=array_values(array_filter($model['roles'],static fn(array $role):bool=>$isAdmin || $role['value']!=='admin'));
         $search=is_string($_GET['q'] ?? '') ? ($_GET['q'] ?? '') : '';
         $filter=is_string($_GET['role'] ?? '') ? ($_GET['role'] ?? '') : '';
         $rawPage=$_GET['page'] ?? '1';
@@ -72,9 +74,8 @@ final class AdminUserManagementController
         }
         View::renderWithWorkspaceLayout('admin/users',[
             'pageTitle'=>'จัดการบัญชีผู้ใช้','activeNav'=>'admin-users','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,
-            'roles'=>$model['roles'],'actionsEnabled'=>$enabled,'accountRows'=>$listing['rows'],
+            'roles'=>$model['roles'],'accountRoleOptions'=>$roleOptions,'isAdmin'=>$isAdmin,'actionsEnabled'=>$enabled,'accountRows'=>$listing['rows'],
             'driverCreationEnabled'=>$enabled && $this->accounts->driverCreationEnabled,
-            'driverFormError'=>$driverFormError,
             'actorId'=>$actor->userId,'search'=>$search,'selectedRole'=>$filter,
             'page'=>$listing['page'],'hasNext'=>$listing['has_next'],'error'=>$error,'notice'=>is_string($notice)?$notice:null,
             'historyUser'=>$historyUser,'historyRows'=>$historyRows,'historyError'=>$historyError,'historyPage'=>$historyPage,'historyHasNext'=>$historyHasNext,
@@ -89,13 +90,23 @@ final class AdminUserManagementController
         try {
             $this->accounts ??= AdminUserManagementFactory::createTestService();
             if ($action==='create') $this->accounts->create($actor,$_POST);
-            elseif ($action==='create_driver') $this->accounts->createDriver($actor,$_POST);
+            elseif ($action==='profile_name') {
+                $id=$this->positiveInteger($_POST['user_id'] ?? null);
+                $expected=$_POST['expected_display_name'] ?? null;$newName=$_POST['display_name'] ?? null;
+                if (!is_string($expected) || !is_string($newName)) throw new AdminUserInputException('ชื่อบัญชีไม่ถูกต้อง');
+                $this->accounts->editName($actor,$id,$expected,$newName);
+            }
             elseif ($action==='reset_password') {
                 $id=$this->positiveInteger($_POST['user_id'] ?? null);
                 $version=$this->positiveInteger($_POST['auth_version'] ?? null);
                 $password=$_POST['password'] ?? null;$confirmation=$_POST['password_confirmation'] ?? null;
                 if (!is_string($password) || !is_string($confirmation)) throw new AdminUserInputException('กรุณากรอกรหัสผ่านให้ครบถ้วน');
                 $this->accounts->resetPassword($actor,$id,$version,$password,$confirmation);
+            }
+            elseif ($action==='delete') {
+                $id=$this->positiveInteger($_POST['user_id'] ?? null);
+                $version=$this->positiveInteger($_POST['auth_version'] ?? null);
+                $this->accounts->delete($actor,$id,$version);
             }
             elseif ($action==='status' || $action==='primary_role') {
                 $id=$this->positiveInteger($_POST['user_id'] ?? null);
@@ -110,13 +121,13 @@ final class AdminUserManagementController
                     $this->accounts->changeStatus($actor,$id,$version,$active==='1');
                 }
             } else throw new AdminUserInputException('การดำเนินการไม่ถูกต้อง');
-            $_SESSION['admin_users_notice']='บันทึกการจัดการบัญชีสำเร็จ';
+            $_SESSION['admin_users_notice']=$action==='delete'?'ลบบัญชีแล้ว โดยเก็บประวัติเดิมไว้':'บันทึกการจัดการบัญชีสำเร็จ';
             header('Location: /admin/users',true,303);
         } catch (AdminUserInputException $error) {
-            http_response_code(422); $this->renderAccounts($actor,$error->getMessage(),$action==='create_driver');
+            http_response_code(422); $this->renderAccounts($actor,$error->getMessage());
         } catch (AdminUsersUnavailableException) {
             http_response_code(503);
-            $this->renderAccounts($actor,'สิทธิ์ฐานข้อมูลสำหรับการดำเนินการนี้ยังไม่พร้อม',$action==='create_driver');
+            $this->renderAccounts($actor,'สิทธิ์ฐานข้อมูลสำหรับการดำเนินการนี้ยังไม่พร้อม');
         }
     }
 

@@ -5,7 +5,8 @@ $describeSnapshot=static function(mixed $snapshot): string {
     if (!is_array($snapshot)) return 'ไม่ได้บันทึกใน Log';
     $parts=[];
     if (isset($snapshot['roles']) && is_array($snapshot['roles']) && $snapshot['roles']!==[]) $parts[]=implode(', ',array_map(App\Services\RoleLabels::label(...),$snapshot['roles']));
-    if (array_key_exists('active',$snapshot) && is_bool($snapshot['active'])) $parts[]=$snapshot['active'] ? 'เปิดใช้งาน' : 'ระงับบัญชี';
+    if (($snapshot['deleted'] ?? null)===true) $parts[]='ลบบัญชีแล้ว';
+    elseif (array_key_exists('active',$snapshot) && is_bool($snapshot['active'])) $parts[]=$snapshot['active'] ? 'เปิดใช้งาน' : 'ระงับบัญชี';
     return $parts===[] ? 'ไม่ได้บันทึกใน Log' : implode(' · ',$parts);
 };
 ?>
@@ -19,7 +20,7 @@ $describeSnapshot=static function(mixed $snapshot): string {
         <?php foreach ($historyRows as $entry): $details=$entry['details']; $after=$details['after'] ?? (isset($details['roles']) ? ['roles'=>$details['roles']] : null); ?>
         <li class="grid gap-3 py-5 md:grid-cols-[10rem_minmax(0,1fr)]">
             <div class="text-sm"><time class="font-semibold" datetime="<?= e(str_replace(' ','T',(string)$entry['created_at']).'Z') ?>"><?= e(format_system_timestamp((string)$entry['created_at'])) ?></time><p class="mt-1 text-xs text-slate-500"><?= $entry['user_id']===null ? 'ผู้ดำเนินการ: ระบบ / ไม่ระบุ' : 'ผู้ดำเนินการ: #'.e((string)(int)$entry['user_id']) ?></p></div>
-            <div class="min-w-0"><h3 class="font-semibold"><?= e(match($entry['action']){'admin.user.created'=>'สร้างบัญชี','admin.user.roles_changed'=>'เปลี่ยนบทบาท','admin.user.status_changed'=>'เปลี่ยนสถานะ','auth.test_admin.provisioned'=>'สร้างผู้ดูแลเริ่มต้น',default=>'เหตุการณ์บัญชี'}) ?></h3>
+            <div class="min-w-0"><h3 class="font-semibold"><?= e(match($entry['action']){'admin.user.created'=>'สร้างบัญชี','admin.user.roles_changed'=>'เปลี่ยนบทบาท','admin.user.status_changed'=>'เปลี่ยนสถานะ','admin.user.deleted'=>'ลบบัญชี','auth.test_admin.provisioned'=>'สร้างผู้ดูแลเริ่มต้น',default=>'เหตุการณ์บัญชี'}) ?></h3>
             <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div class="min-w-0 rounded-xl bg-slate-50 p-3"><dt class="text-xs font-semibold text-slate-500">ก่อนเปลี่ยนแปลง</dt><dd class="mt-1 break-words"><?= e($describeSnapshot($details['before'] ?? null)) ?></dd></div><div class="min-w-0 rounded-xl bg-up-50 p-3"><dt class="text-xs font-semibold text-up">หลังเปลี่ยนแปลง</dt><dd class="mt-1 break-words"><?= e($describeSnapshot($after)) ?></dd></div></dl></div>
         </li><?php endforeach; ?>
     </ol>

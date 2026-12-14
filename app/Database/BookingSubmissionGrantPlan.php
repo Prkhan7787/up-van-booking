@@ -17,7 +17,11 @@ final class BookingSubmissionGrantPlan
         $rules=AuthRuntimeGrantPlan::rules();
         // InnoDB locking reads require a narrowly scoped UPDATE privilege.
         $rules['tables']['vehicles']=['SELECT'=>['id','is_active','passenger_capacity'],'UPDATE'=>['updated_by']];
-        $rules['tables']['vehicle_assignments']=['SELECT'=>['id','vehicle_id','status','starts_at','ends_at']];
+        $rules['tables']['vehicle_assignments']=['SELECT'=>['id','vehicle_id','driver_id','status','starts_at','ends_at']];
+        $rules['tables']['drivers']=['SELECT'=>['id','user_id','is_active'],'UPDATE'=>['user_id']];
+        $rules['tables']['users']['SELECT']=array_values(array_unique([...($rules['tables']['users']['SELECT']??[]),'display_name','is_active']));
+        $rules['tables']['user_roles']=['SELECT'=>['user_id','role_id']];
+        $rules['tables']['roles']=['SELECT'=>['id','name']];
         $rules['tables']['booking_requests']=['SELECT'=>['id','requester_id','requested_vehicle_id','workflow_status','version','requested_start_at','requested_end_at','submitted_at']];
         $rules['tables']['booking_requests']['INSERT']=self::INSERT_COLUMNS;
         $rules['tables']['booking_requests']['UPDATE']=['workflow_status','version','updated_by','submitted_at'];
@@ -35,7 +39,11 @@ final class BookingSubmissionGrantPlan
         return [
             'GRANT SELECT ('.$cols($rules['tables']['booking_requests']['SELECT']).') ON `up_van_booking_test`.`booking_requests` TO '.$account,
             'GRANT SELECT (`id`, `is_active`, `passenger_capacity`) ON `up_van_booking_test`.`vehicles` TO '.$account,
-            'GRANT SELECT (`id`, `vehicle_id`, `status`, `starts_at`, `ends_at`) ON `up_van_booking_test`.`vehicle_assignments` TO '.$account,
+            'GRANT SELECT (`id`, `vehicle_id`, `driver_id`, `status`, `starts_at`, `ends_at`) ON `up_van_booking_test`.`vehicle_assignments` TO '.$account,
+            'GRANT SELECT (`id`, `user_id`, `is_active`), UPDATE (`user_id`) ON `up_van_booking_test`.`drivers` TO '.$account,
+            'GRANT SELECT (`display_name`, `is_active`) ON `up_van_booking_test`.`users` TO '.$account,
+            'GRANT SELECT (`user_id`, `role_id`) ON `up_van_booking_test`.`user_roles` TO '.$account,
+            'GRANT SELECT (`id`, `name`) ON `up_van_booking_test`.`roles` TO '.$account,
             'GRANT INSERT ('.$cols($rules['tables']['booking_requests']['INSERT']).') ON `up_van_booking_test`.`booking_requests` TO '.$account,
             'GRANT UPDATE (`updated_by`) ON `up_van_booking_test`.`vehicles` TO '.$account,
             'GRANT UPDATE ('.$q.'workflow_status'.$q.', '.$q.'version'.$q.', '.$q.'updated_by'.$q.', '.$q.'submitted_at'.$q.') ON '.$q.'up_van_booking_test'.$q.'.'.$q.'booking_requests'.$q.' TO '.$account,

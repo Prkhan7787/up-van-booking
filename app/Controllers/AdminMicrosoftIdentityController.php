@@ -11,7 +11,7 @@ final class AdminMicrosoftIdentityController
     public function __construct(private ?MicrosoftIdentityMappingService $service=null) {}
     private function authorize(?AuthenticatedPrincipal $actor): AuthenticatedPrincipal
     {
-        if ($actor===null || !(new AuthorizationPolicy())->allows($actor->roles,'users.manage')) throw new AuthorizationException();
+        if ($actor===null || !(new AuthorizationPolicy())->allows($actor->roles,'users.microsoft.manage')) throw new AuthorizationException();
         return $actor;
     }
     private function id(mixed $value): int

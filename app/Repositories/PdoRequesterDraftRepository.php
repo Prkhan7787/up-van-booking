@@ -100,6 +100,10 @@ final class PdoRequesterDraftRepository implements RequesterDraftRepository
     }
     public function insert(int $ownerId,array $fields): int
     {
+        if (!$this->db->inTransaction()) throw new \RuntimeException('BOOKING_DRAFT_REQUIRES_TRANSACTION');
+        $owner=$this->db->prepare('SELECT id FROM users WHERE id=:id AND is_active=1 FOR SHARE');
+        $owner->execute(['id'=>$ownerId]);
+        if ($owner->fetchColumn()===false) throw new \App\Core\AuthorizationException();
         $values=$this->validatedFields($fields);
         $columns=array_keys($values);$columns[]='requester_id';$columns[]='created_by';$columns[]='updated_by';
         $params=$values+['requester_id'=>$ownerId,'created_by'=>$ownerId,'updated_by'=>$ownerId];

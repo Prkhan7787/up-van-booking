@@ -104,7 +104,10 @@ $controller=new App\Controllers\RequesterBookingController($service);
 
 $routes=require dirname(__DIR__).'/routes/web.php';
 $policy=new App\Services\AuthorizationPolicy();
-draftDeleteCheck($policy->allows(['requester'],'booking.draft.delete_own')&&!$policy->allows(['vehicle_officer'],'booking.draft.delete_own')&&!$policy->allows(['admin'],'booking.draft.delete_own'),'requester-only draft-delete permission');
+$ownDeleteRoles=['requester','vehicle_officer','approver','admin','driver'];
+draftDeleteCheck(array_reduce($ownDeleteRoles,static fn(bool $allowed,string $role):bool=>$allowed&&$policy->allows([$role],'booking.draft.delete_own'),true)
+    && !$policy->allows(['unknown'],'booking.draft.delete_own'),
+    'own-draft delete permission covers assigned roles while rejecting unknown roles');
 draftDeleteCheck(($routes['POST /bookings/draft/delete'][2]??null)==='booking.draft.delete_own','draft delete uses a dedicated POST route permission');
 $gateNames=['TEST_AUTH_EXECUTION_APPROVED','TEST_DB_EXECUTION_APPROVED','TEST_BOOKING_REQUESTER_DRAFT_DELETE_APPROVED','TEST_BOOKING_SOFT_DELETE_SCHEMA_ACTIVE'];
 $savedGates=[];foreach($gateNames as $key)$savedGates[$key]=getenv($key);
@@ -117,8 +120,9 @@ draftDeleteCheck(!BookingRuntimeFeature::requesterDraftDeleteEnabled(),'requeste
 putenv('TEST_BOOKING_SOFT_DELETE_SCHEMA_ACTIVE=true');
 draftDeleteCheck(BookingRuntimeFeature::requesterDraftDeleteEnabled(),'requester draft deletion opens only when all effective switches are true');
 foreach($savedGates as $key=>$value){if($value===false)putenv($key);else putenv($key.'='.$value);}
-$submittedPermission=$policy->allows(['requester'],'booking.submitted.delete_own')&&!$policy->allows(['vehicle_officer'],'booking.submitted.delete_own')&&!$policy->allows(['admin'],'booking.submitted.delete_own');
-draftDeleteCheck(($routes['POST /my/booking-requests/delete'][2]??null)==='booking.submitted.delete_own'&&$submittedPermission,'submitted soft delete has a separate requester-only permission and POST route');
+$submittedPermission=array_reduce($ownDeleteRoles,static fn(bool $allowed,string $role):bool=>$allowed&&$policy->allows([$role],'booking.submitted.delete_own'),true)
+    && !$policy->allows(['unknown'],'booking.submitted.delete_own');
+draftDeleteCheck(($routes['POST /my/booking-requests/delete'][2]??null)==='booking.submitted.delete_own'&&$submittedPermission,'submitted own-delete has a dedicated role-aware permission and POST route');
 $submittedGateNames=['TEST_AUTH_EXECUTION_APPROVED','TEST_DB_EXECUTION_APPROVED','TEST_BOOKING_REQUESTER_SUBMITTED_DELETE_APPROVED','TEST_BOOKING_SOFT_DELETE_SCHEMA_ACTIVE'];
 $savedSubmittedGates=[];foreach($submittedGateNames as $key)$savedSubmittedGates[$key]=getenv($key);
 putenv('TEST_AUTH_EXECUTION_APPROVED=true');putenv('TEST_DB_EXECUTION_APPROVED=false');putenv('TEST_BOOKING_REQUESTER_SUBMITTED_DELETE_APPROVED=true');putenv('TEST_BOOKING_SOFT_DELETE_SCHEMA_ACTIVE=true');
@@ -136,7 +140,7 @@ draftDeleteCheck(str_contains($myRequestsSource,'ลบคำร้อง')&&str
 $badCsrf=draftDeleteCall($controller,$owner,['booking_id'=>'7','booking_version'=>'4','_token'=>'bad']);
 draftDeleteCheck($badCsrf[0]===419&&empty($repo->rows[7]['deleted_at']),'CSRF rejection leaves the draft untouched');
 $denied=draftDeleteCall($controller,$officer,['booking_id'=>'7','booking_version'=>'4','_token'=>'draft-token']);
-draftDeleteCheck($denied[0]===403&&empty($repo->rows[7]['deleted_at']),'officer cannot call requester draft delete');
+draftDeleteCheck($denied[0]===403&&empty($repo->rows[7]['deleted_at']),'officer role cannot delete another user draft through the own-scoped route');
 $notOwner=draftDeleteCall($controller,$owner,['booking_id'=>'8','booking_version'=>'2','_token'=>'draft-token']);
 draftDeleteCheck($notOwner[0]===403&&empty($repo->rows[8]['deleted_at']),'owner id is enforced from the server principal');
 $stale=draftDeleteCall($controller,$owner,['booking_id'=>'7','booking_version'=>'3','_token'=>'draft-token']);
@@ -165,7 +169,7 @@ draftDeleteCheck($service->eligibleOwnSubmittedDeletionIds($owner,[$repo->rows[9
 $badSubmittedCsrf=submittedDeleteCall($controller,$owner,['booking_id'=>'9','booking_version'=>'3','_token'=>'bad']);
 draftDeleteCheck($badSubmittedCsrf[0]===419&&empty($repo->rows[9]['deleted_at']),'submitted delete CSRF rejection leaves request untouched');
 $deniedSubmitted=submittedDeleteCall($controller,$officer,['booking_id'=>'9','booking_version'=>'3','_token'=>'draft-token']);
-draftDeleteCheck($deniedSubmitted[0]===403&&empty($repo->rows[9]['deleted_at']),'officer cannot use requester submitted-delete endpoint');
+draftDeleteCheck($deniedSubmitted[0]===403&&empty($repo->rows[9]['deleted_at']),'officer role cannot delete another user request through the own-scoped route');
 $notOwnerSubmitted=submittedDeleteCall($controller,$owner,['booking_id'=>'10','booking_version'=>'3','_token'=>'draft-token']);
 draftDeleteCheck($notOwnerSubmitted[0]===403&&empty($repo->rows[10]['deleted_at']),'submitted delete enforces principal ownership');
 $staleSubmitted=submittedDeleteCall($controller,$owner,['booking_id'=>'9','booking_version'=>'2','_token'=>'draft-token']);
@@ -244,7 +248,7 @@ draftDeleteCheck(str_contains($vehicleCalendarSource,'BookingSoftDelete::availab
     &&str_contains($vehicleCalendarSource,'deleted_at IS NULL')&&str_contains($bookingCalendarSource,'deleted_at IS NULL'),
     'both booking and vehicle calendar reads exclude tombstoned requests');
 $submittedViewRow=['id'=>41,'request_number'=>'','destination'=>'fixture','workflow_status'=>'submitted','version'=>7,'submitted_at'=>null,'notified_outcome'=>null];
-$submittedViewData=['rows'=>[$submittedViewRow],'page'=>1,'csrfToken'=>'csrf-fixture','canDeleteOwnSubmitted'=>true,'submittedDeleteEnabled'=>true,'deletableSubmittedIds'=>[]];
+$submittedViewData=['rows'=>[$submittedViewRow],'page'=>1,'statusFilter'=>'all','csrfToken'=>'csrf-fixture','canDeleteOwnSubmitted'=>true,'submittedDeleteEnabled'=>true,'deletableSubmittedIds'=>[]];
 ob_start();App\Core\View::render('booking/my-requests',$submittedViewData);$ineligibleSubmittedHtml=ob_get_clean();
 draftDeleteCheck(str_contains($ineligibleSubmittedHtml,'disabled>ลบ</button>')&&str_contains($ineligibleSubmittedHtml,'name="booking_version" value="7"'),'submitted row without verified eligibility displays a disabled control and explanatory reason');
 $submittedViewData['deletableSubmittedIds']=[41];

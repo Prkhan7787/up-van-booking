@@ -28,12 +28,49 @@ final class OfficerBookingController
         $this->authorize($actor);
         if($this->service===null){http_response_code(503);View::renderWithWorkspaceLayout('booking/unavailable',$this->layout($actor,'คำร้องทั้งหมด')+['message'=>'หน้ายังไม่พร้อมใช้งาน ต้องอนุมัติ Read Capability และตรวจ Runtime Grants ก่อน']);return;}
         $page=$this->pageNumber($_GET['page']??'1');
+        $statusFilter=$_GET['status']??'all';
+        if(!is_string($statusFilter)||!in_array($statusFilter,['all','approved','rejected','pending'],true))$statusFilter='all';
         $policy = new AuthorizationPolicy();
+        $canViewSummary = $policy->allows($actor->roles, 'reports.view');
+        $reportCounts = ['total'=>0,'approved'=>0,'pending'=>0,'rejected'=>0];
+        $reportsAvailable = false;
+        if ($canViewSummary && BookingRuntimeFeature::officerReadEnabled()) {
+            try {
+                foreach ((new \App\Services\BookingReportService())->statusTotals() as $row) {
+                    $status = (string)$row['workflow_status'];
+                    $total = (int)$row['total'];
+                    $reportCounts['total'] += $total;
+                    if (in_array($status, ['awaiting_assignment','assigned','completed'], true)) {
+                        $reportCounts['approved'] += $total;
+                    } elseif (in_array($status, ['submitted','under_review'], true)) {
+                        $reportCounts['pending'] += $total;
+                    } elseif ($status === 'closed_rejected') {
+                        $reportCounts['rejected'] += $total;
+                    }
+                }
+                $reportsAvailable = true;
+            } catch (\Throwable) {
+                // An unavailable summary stays distinct from a real zero count.
+            }
+        }
+        $activeVehicleCount = null;
+        $activeDriverCount = null;
+        if ($canViewSummary) {
+            try {
+                $vehicleCalendar = \App\Services\VehicleCalendarFactory::create();
+                $activeVehicleCount = count($vehicleCalendar->vehicles($actor));
+                $activeDriverCount = count($vehicleCalendar->drivers($actor));
+            } catch (\Throwable) {
+                // Keep unavailable resource reads distinct from a real zero count.
+            }
+        }
         $canDelete = $policy->allows($actor->roles, 'booking.officer_request.delete');
         $canRecall = $policy->allows($actor->roles, 'booking.officer_request.recall');
         $recallEnabled = $canRecall && BookingRuntimeFeature::officerReadEnabled() && BookingRuntimeFeature::officerEditEnabled();
         View::renderWithWorkspaceLayout('officer/booking-requests',$this->layout($actor,'คำร้องทั้งหมด')+[
-            'rows'=>$this->service->officerList($actor,$page),'page'=>$page,'canDelete'=>$canDelete,
+            'rows'=>$this->service->officerList($actor,$page,$statusFilter),'page'=>$page,'statusFilter'=>$statusFilter,'canDelete'=>$canDelete,
+            'canViewSummary'=>$canViewSummary,'reportCounts'=>$reportCounts,'reportsAvailable'=>$reportsAvailable,
+            'activeVehicleCount'=>$activeVehicleCount,'activeDriverCount'=>$activeDriverCount,
             'canRecall'=>$canRecall,'recallEnabled'=>$recallEnabled,'recallCsrf'=>$recallEnabled ? Csrf::token() : '',
             'deleteEnabled'=>$canDelete && $this->deleteService!==null,
             'deleteCsrf'=>$canDelete && $this->deleteService!==null ? Csrf::token() : '',
@@ -55,8 +92,14 @@ final class OfficerBookingController
         if ($section3 === []) $section3 = A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_draft');
         if ($section3 === []) $section3 = A4RequestSnapshot::section3($row['a4_request_data'] ?? null, 'section3_decision');
         $formData = array_replace($formData, $section3);
+        $driverAccounts=[];$selectedDriverId=A4RequestSnapshot::driverUserId($row['a4_request_data']??null);
+        if($canEdit) {
+            try {$driverAccounts=\App\Services\VehicleCalendarFactory::create()->drivers($actor);}
+            catch (\Throwable) {$driverAccounts=[];}
+        }
         View::render('form-preview', [
             'formData'=>$formData, 'documentMode'=>!$canEdit, 'officerEditMode'=>$canEdit,
+            'driverAccounts'=>$driverAccounts,'selectedDriverId'=>$selectedDriverId,
             'showForward'=>$editable,
             'sharedRow'=>$row,
             'forwardEnabled'=>$canEdit && BookingRuntimeFeature::officerReadEnabled(),
@@ -119,10 +162,7 @@ final class OfficerBookingController
         } catch (AuthorizationException) {
             $this->json(403,['error'=>'FORBIDDEN']);
         } catch (\DomainException $error) {
-            $message=$error->getMessage()==='BOOKING_DELETE_ASSIGNMENT_IN_PROGRESS'
-                ? 'คำร้องนี้มีการเดินทางที่เริ่มแล้วหรือคนขับรับทราบ จึงยังลบไม่ได้'
-                : 'คำร้องเปลี่ยนสถานะหรือมีการจัดรถแล้ว กรุณาโหลดรายการใหม่';
-            $this->json(409,['error'=>$error->getMessage(),'message'=>$message]);
+            $this->json(409,['error'=>$error->getMessage(),'message'=>'คำร้องเปลี่ยนสถานะหรือมีการจัดรถแล้ว กรุณาโหลดรายการใหม่']);
         } catch (\Throwable) {
             $this->json(500,['error'=>'BOOKING_DELETE_UNAVAILABLE','message'=>'ลบคำร้องไม่สำเร็จ กรุณาตรวจรายการก่อนลองใหม่']);
         }

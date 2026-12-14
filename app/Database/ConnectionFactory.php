@@ -312,9 +312,20 @@ final class ConnectionFactory
                 $profiles[$allStatusBaseName],
                 BookingRequestDeletionGrantPlan::runtimeAllowance(),
             )];
-            $profiles=$allStatusProfile+$profiles;
+            $driverAssignmentProfile = BookingCapabilityGrantGuard::merge(
+                $allStatusProfile[$allStatusProfileName],
+                BookingApprovalGrantPlan::DRIVER_ASSIGNMENT
+            );
+            $profiles = [$allStatusProfileName.'_driver_assignment' => $driverAssignmentProfile] + $allStatusProfile + $profiles;
         }
-        return GrantVerifier::evaluateProfiles($grants,MigrationTarget::TEST,$profiles,$partialRevokes,$rolesResolved);
+        // Account deletion is a separate capability on the reviewed Admin and test-site profiles.
+        $deletionProfiles = [];
+        foreach (['admin_users', 'driver_admin_provisioning_auth', $allStatusBaseName.'_all_status_delete_driver_assignment'] as $name) {
+            if (isset($profiles[$name])) {
+                $deletionProfiles[$name.'_account_delete'] = BookingCapabilityGrantGuard::merge($profiles[$name], AdminUserGrantPlan::deletionRules());
+            }
+        }
+        return GrantVerifier::evaluateProfiles($grants,MigrationTarget::TEST,$deletionProfiles + $profiles,$partialRevokes,$rolesResolved);
     }
 
     public static function assertScopedGrants(PDO $pdo, string $database, bool $allowDdl = false): void
