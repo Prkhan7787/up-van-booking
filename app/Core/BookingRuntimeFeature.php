@@ -21,6 +21,11 @@ final class BookingRuntimeFeature
             && Env::get('TEST_DB_EXECUTION_APPROVED') === 'true'
             && Env::get('TEST_BOOKING_SUBMISSION_APPROVED') === 'true';
     }
+    public static function submissionEmailEnabled(): bool
+    {
+        return Env::get('BOOKING_SUBMISSION_EMAIL_ENABLED', 'false') === 'true';
+    }
+
     public static function requesterDraftDeleteEnabled(): bool
     {
         return AuthFeature::testExecutionEnabled()
@@ -33,12 +38,12 @@ final class BookingRuntimeFeature
         if (!self::requesterDraftDeleteEnabled()) return null;
         $config=ConnectionFactory::config('auth_test');
         if ($config['host']!=='127.0.0.1' || (int)$config['port']!==3306
-            || $config['database']!=='up_van_booking_test' || $config['username']!=='up_van_auth_test') {
+            || $config['database']!==\App\Database\RuntimeDatabase::name() || $config['username']!=='up_van_auth_test') {
             throw new \App\Core\RequesterBookingUnavailableException();
         }
         try {
             $db=ConnectionFactory::connect('auth_test');
-            if ($db->query('SELECT @@server_uuid')->fetchColumn()!==\App\Database\Migration007TargetIdentity::UUID) {
+            if ($db->query('SELECT @@server_uuid')->fetchColumn()!==\App\Database\RuntimeDatabase::serverUuid()) {
                 throw new \RuntimeException('BOOKING_DRAFT_DELETE_TARGET_REJECTED');
             }
             return new RequesterDraftService(new PdoRequesterDraftRepository($db,'draft_delete'));
@@ -58,12 +63,12 @@ final class BookingRuntimeFeature
         if (!self::requesterSubmittedDeleteEnabled()) return null;
         $config=ConnectionFactory::config('auth_test');
         if ($config['host']!=='127.0.0.1' || (int)$config['port']!==3306
-            || $config['database']!=='up_van_booking_test' || $config['username']!=='up_van_auth_test') {
+            || $config['database']!==\App\Database\RuntimeDatabase::name() || $config['username']!=='up_van_auth_test') {
             throw new \App\Core\RequesterBookingUnavailableException();
         }
         try {
             $db=ConnectionFactory::connect('auth_test');
-            if ($db->query('SELECT @@server_uuid')->fetchColumn()!==\App\Database\Migration007TargetIdentity::UUID) {
+            if ($db->query('SELECT @@server_uuid')->fetchColumn()!==\App\Database\RuntimeDatabase::serverUuid()) {
                 throw new \RuntimeException('BOOKING_SUBMITTED_DELETE_TARGET_REJECTED');
             }
             return new RequesterDraftService(new PdoRequesterDraftRepository($db,'submitted_delete'));
@@ -135,7 +140,7 @@ final class BookingRuntimeFeature
             throw new \RuntimeException('BOOKING_APPROVAL_TARGET_REJECTED');
         }
         $db = ConnectionFactory::connect('auth_test');
-        if ($db->query('SELECT @@server_uuid')->fetchColumn() !== \App\Database\Migration007TargetIdentity::UUID) {
+        if ($db->query('SELECT @@server_uuid')->fetchColumn() !== \App\Database\RuntimeDatabase::serverUuid()) {
             throw new \RuntimeException('BOOKING_APPROVAL_TARGET_REJECTED');
         }
         $authorities = json_decode(Env::get('TEST_BOOKING_APPROVAL_AUTHORITIES', '{}'), true, 8);
@@ -151,7 +156,7 @@ final class BookingRuntimeFeature
         $config = ConnectionFactory::config('auth_test');
         if ((int)$config['port'] !== 3306) throw new \RuntimeException('BOOKING_DELETE_TARGET_REJECTED');
         $db = ConnectionFactory::connect('auth_test');
-        if ($db->query('SELECT @@server_uuid')->fetchColumn() !== \App\Database\Migration007TargetIdentity::UUID) {
+        if ($db->query('SELECT @@server_uuid')->fetchColumn() !== \App\Database\RuntimeDatabase::serverUuid()) {
             throw new \RuntimeException('BOOKING_DELETE_TARGET_REJECTED');
         }
         return new OfficerBookingDeletionService(
@@ -173,12 +178,12 @@ final class BookingRuntimeFeature
         if (!self::allStatusDeleteEnabled()) return null;
         $config = ConnectionFactory::config('auth_test');
         if ($config['host'] !== '127.0.0.1' || (int)$config['port'] !== 3306
-            || $config['database'] !== 'up_van_booking_test' || $config['username'] !== 'up_van_auth_test') {
+            || $config['database'] !== \App\Database\RuntimeDatabase::name() || $config['username'] !== 'up_van_auth_test') {
             return null;
         }
         try {
             $db = ConnectionFactory::connect('auth_test');
-            if ($db->query('SELECT @@server_uuid')->fetchColumn() !== \App\Database\Migration007TargetIdentity::UUID) {
+            if ($db->query('SELECT @@server_uuid')->fetchColumn() !== \App\Database\RuntimeDatabase::serverUuid()) {
                 throw new \RuntimeException('BOOKING_DELETE_TARGET_REJECTED');
             }
             return new BookingRequestDeletionService(new PdoBookingRequestDeletionRepository($db));

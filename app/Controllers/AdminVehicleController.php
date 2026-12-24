@@ -26,7 +26,7 @@ final class AdminVehicleController
         $notice=$_SESSION['admin_vehicle_notice'] ?? null;unset($_SESSION['admin_vehicle_notice']);
         $saveError=$_SESSION['admin_vehicle_save_error'] ?? null;unset($_SESSION['admin_vehicle_save_error']);
         View::renderWithWorkspaceLayout('admin/vehicles',[
-            'pageTitle'=>'จัดการรถตู้','activeNav'=>'admin-vehicles','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,
+            'pageTitle'=>'จัดการรถตู้','activeNav'=>'admin-vehicles','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName,
             'vehicles'=>array_slice($rows,0,25),'error'=>$error,'notice'=>is_string($notice)?$notice:null,
             'saveError'=>is_string($saveError)?$saveError:null,'provinceEnabled'=>$provinceEnabled,'fuelEnabled'=>$fuelEnabled,
             'fuelTypes'=>\App\Modules\Booking\FuelTypeCatalog::TYPES,
@@ -48,7 +48,7 @@ final class AdminVehicleController
             else throw new \InvalidArgumentException('VEHICLE_ACTION_INVALID');
             $_SESSION['admin_vehicle_notice']=$action==='delete'?'ลบรถตู้สำเร็จ':'บันทึกข้อมูลรถตู้สำเร็จ';
             unset($_SESSION['admin_vehicle_save_error']);
-            header('Location: /admin/vehicles',true,303);
+            header('Location: '.app_url('/admin/vehicles'),true,303);
         } catch (\InvalidArgumentException) {
             $this->redirectError('ข้อมูลรถตู้ไม่ถูกต้อง');
         } catch (\DomainException $error) {
@@ -72,7 +72,7 @@ final class AdminVehicleController
     {
         unset($_SESSION['admin_vehicle_notice']);
         $_SESSION['admin_vehicle_save_error']=$message;
-        header('Location: /admin/vehicles',true,303);
+        header('Location: '.app_url('/admin/vehicles'),true,303);
     }
 
     private static function id(mixed $value): int

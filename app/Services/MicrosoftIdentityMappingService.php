@@ -10,7 +10,9 @@ use App\Models\AuthenticatedPrincipal;
 
 final class MicrosoftIdentityMappingService
 {
-    public function __construct(private readonly AdminUserRepository $users, private readonly MicrosoftIdentityRepository $identities) {}
+    private const AUTH_EVENTS=['login.microsoft.success','login.microsoft.failure','cams.authorization.denied','cams.authorization.unavailable'];
+    private const AUTH_REASONS=['oidc_invalid','identity_unmapped','email_missing','cams_not_authorized','permission_response_invalid','permission_code_unmapped','transport_unavailable','authentication_failed','account_inactive'];
+    public function __construct(private readonly AdminUserRepository $users, private readonly MicrosoftIdentityRepository $identities, private readonly ?AuditLogger $authAudit=null, private readonly ?\Closure $auditFallback=null) {}
 
     private function admin(AuthenticatedPrincipal $actor): void
     {
@@ -47,10 +49,24 @@ final class MicrosoftIdentityMappingService
             if ($current===null || (int)$current['user_id']!==$id) return null;
             $user=$this->users->findUser($id);
             if ($user===null || !$user['is_active'] || $user['roles']===[]
-                || array_diff($user['roles'],['requester','vehicle_officer','approver','admin'])!==[]) return null;
-            $this->users->audit($id,'login.microsoft.success',$id,[]);
+                || array_diff($user['roles'],['requester','vehicle_officer','approver','admin','driver'])!==[]) return null;
             return new \App\Models\AuthState($id,true,(int)$user['auth_version'],$user['roles']);
         });
+    }
+
+    /** Fixed authentication events only; credentials, tokens and email are never accepted as metadata. */
+    public function recordAuthenticationEvent(string $event,?int $userId=null,?string $reason=null): void
+    {
+        if (!in_array($event,self::AUTH_EVENTS,true)||($userId!==null&&$userId<1)
+            ||($reason!==null&&!in_array($reason,self::AUTH_REASONS,true))||$this->authAudit===null)
+            throw new \InvalidArgumentException('MICROSOFT_AUTH_AUDIT_EVENT_REJECTED');
+        try {
+            $this->authAudit->record($userId,$event,'auth',$userId===null?null:(string)$userId,$reason===null?[]:['reason'=>$reason]);
+        } catch (\Throwable) {
+            // The fallback intentionally excludes user IDs, email, tokens and credentials.
+            if ($this->auditFallback!==null) ($this->auditFallback)($event,$reason);
+            else AuthenticationAuditFallback::record($event,$reason);
+        }
     }
 
     public function change(AuthenticatedPrincipal $actor,int $userId,int $version,string $action,mixed $tid,mixed $oid): void
@@ -67,7 +83,7 @@ final class MicrosoftIdentityMappingService
                 if ($user===null || (int)$user['auth_version']!==$version) throw new AdminUserInputException('ข้อมูลเปลี่ยนไป กรุณาโหลดหน้าใหม่');
                 $existing=$this->identities->forUser($userId);
                 if ($action==='link') {
-                    if (!$user['is_active'] || $user['roles']===[] || array_diff($user['roles'],['requester','vehicle_officer','approver','admin'])!==[])
+                    if (!$user['is_active'] || $user['roles']===[] || array_diff($user['roles'],['requester','vehicle_officer','approver','admin','driver'])!==[])
                         throw new AdminUserInputException('ผูกได้เฉพาะบัญชีบุคลากรที่เปิดใช้งาน');
                     if ($existing!==null || $this->identities->forIdentity($tid,$oid)!==null) throw new AdminUserInputException('บัญชีหรือ Microsoft Identity นี้ถูกผูกแล้ว');
                     $this->identities->insert($userId,$tid,$oid,$actor->userId);

@@ -3,10 +3,12 @@ declare(strict_types=1);
 use App\Modules\Booking\BookingApprovalService;
 use App\Modules\Booking\OfficerBookingDisplay;
 ?>
-<section class="my-requests-page rounded-2xl border border-up-200 bg-white px-3 py-3 sm:px-7 sm:py-5">
-    <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <h1 class="workspace-page-title">คำร้องของฉัน</h1>
-        <form method="get" action="/my/booking-requests" class="w-full sm:w-auto">
+<section class="my-requests-page rounded-xl border border-up-200 bg-white px-4 py-5 shadow-sm sm:px-8 sm:py-6">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-center gap-3">
+            <h1 class="workspace-page-title">คำร้องของฉัน</h1>
+        </div>
+        <form method="get" action="<?= e(app_base()) ?>/my/booking-requests" class="w-full sm:w-auto">
             <label for="my-status-filter" class="sr-only">กรองสถานะ</label>
             <select id="my-status-filter" name="status" data-request-status-filter class="min-h-11 w-full rounded-full border border-up-200 bg-white px-4 py-2 text-up-900 focus:border-up focus:outline-none focus:ring-2 focus:ring-up/20 sm:min-w-56">
                 <option value="all" <?= $statusFilter==='all' ? 'selected' : '' ?>>ทุกสถานะ</option>
@@ -19,7 +21,7 @@ use App\Modules\Booking\OfficerBookingDisplay;
     <?php if (!$rows): ?>
         <p class="mt-4 text-slate-600">ยังไม่มีคำร้อง</p>
     <?php else: ?>
-    <div class="mt-4 overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200" role="region" aria-label="ตารางคำร้องของฉัน" tabindex="0">
+    <div class="mt-6 overflow-x-auto overscroll-x-contain rounded-xl border border-up-100" role="region" aria-label="ตารางคำร้องของฉัน" tabindex="0">
         <table class="w-full min-w-[960px] table-fixed border-collapse text-left text-sm text-slate-700">
             <colgroup>
                 <col class="w-[150px]"><col class="w-[200px]"><col class="w-[150px]">
@@ -49,10 +51,10 @@ use App\Modules\Booking\OfficerBookingDisplay;
                     <td class="align-middle break-words px-3 py-3"><?= e(trim((string)($row['destination'] ?? '')) ?: '—') ?></td>
                     <td class="align-middle whitespace-nowrap px-3 py-3"><?= e(OfficerBookingDisplay::date($row['submitted_at'])) ?></td>
                     <td class="align-middle break-words px-3 py-3"><?= e(OfficerBookingDisplay::notification((string)$row['workflow_status'], $notified)) ?></td>
-                    <td class="align-middle px-3 py-3"><a class="inline-flex min-h-11 items-center justify-center rounded-full bg-up px-4 text-center font-bold text-white hover:bg-up-900" href="<?= e(($row['workflow_status']??'')==='draft' ? '/bookings/detail?id='.(int)$row['id'] : '/my/booking-requests/detail?id='.(int)$row['id']) ?>">ดูรายละเอียด</a></td>
+                    <td class="align-middle px-3 py-3"><a class="inline-flex min-h-11 items-center justify-center rounded-full bg-up px-4 text-center font-bold text-white hover:bg-up-900" href="<?= e(app_base().(($row['workflow_status']??'')==='draft' ? '/bookings/detail?id='.(int)$row['id'] : '/my/booking-requests/detail?id='.(int)$row['id'])) ?>">ดูรายละเอียด</a></td>
                     <td class="align-middle px-3 py-3">
                         <?php if (!empty($allStatusDeleteEnabled) && !empty($canDeleteOwnRequest)): ?>
-                            <form method="post" action="/my/booking-requests/delete-all-status" data-booking-delete data-delete-scope="owner">
+                            <form method="post" action="<?= e(app_base()) ?>/my/booking-requests/delete-all-status" data-booking-delete data-delete-scope="owner">
                                 <input type="hidden" name="_token" value="<?= e((string)($csrfToken??'')) ?>">
                                 <input type="hidden" name="booking_id" value="<?= (int)$row['id'] ?>">
                                 <input type="hidden" name="booking_version" value="<?= (int)($row['version']??0) ?>">
@@ -61,7 +63,7 @@ use App\Modules\Booking\OfficerBookingDisplay;
                         <?php elseif (($row['workflow_status']??'')==='submitted'): ?>
                             <?php if (!empty($canDeleteOwnSubmitted)): ?>
                                 <?php $submittedDeleteEligible=in_array((int)$row['id'],$deletableSubmittedIds??[],true); $submittedDeleteReady=!empty($submittedDeleteEnabled) && $submittedDeleteEligible && (int)($row['version']??0)>0; $submittedDeleteMessage=empty($submittedDeleteEnabled) ? 'ยังลบไม่ได้ เพราะสิทธิ์หรือการตั้งค่าระบบยังไม่พร้อม' : 'ลบไม่ได้ เพราะเจ้าหน้าที่เริ่มดำเนินการหรือมอบหมายแล้ว'; ?>
-                                <form method="post" action="/my/booking-requests/delete" data-booking-delete>
+                                <form method="post" action="<?= e(app_base()) ?>/my/booking-requests/delete" data-booking-delete>
                                     <input type="hidden" name="_token" value="<?= e((string)($csrfToken??'')) ?>">
                                     <input type="hidden" name="booking_id" value="<?= (int)$row['id'] ?>">
                                     <input type="hidden" name="booking_version" value="<?= (int)($row['version']??0) ?>">

@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\AuthorizationException;
+use App\Core\BookingRuntimeFeature;
 use App\Core\Csrf;
 use App\Models\AuthenticatedPrincipal;
 use App\Modules\Booking\BookingSubmissionInput;
@@ -35,6 +36,8 @@ final class BookingSubmissionController
         }
         $createdAt=$_SESSION['booking_submission_keys'][$key]??null;
         if(!is_int($createdAt)||$createdAt<time()-7200||$createdAt>time()){$this->json(419,['error'=>'SUBMISSION_KEY_EXPIRED','message'=>'แบบฟอร์มหมดอายุ กรุณาโหลดหน้าใหม่']);return;}
+        $notificationPdf = null;
+        $submissionCommitted = false;
         try{
             $request = $_POST;
             foreach (['requester_signature','officer_signature','officer_printed_name','officer_day','officer_month','officer_year',
@@ -62,12 +65,29 @@ final class BookingSubmissionController
                 $this->json(422,['error'=>'BOOKING_FIELDS_REQUIRED','message'=>'กรุณาแก้ข้อมูลในช่องที่ระบุ','field_errors'=>$fieldErrors]);
                 return;
             }
-            $input=BookingSubmissionInput::fromA4($request, ($this->clock)());
-            $result=$this->service->submit($actor,$input);
+            // Ignore any client-sent recipient field: recipients are resolved on the server only.
+            unset($request['notify_recipient']);
+            $trustedApplicationDate=$_SESSION['calendar_submission_dates'][$key]??null;
+            $input=BookingSubmissionInput::fromA4($request, ($this->clock)(), false, is_string($trustedApplicationDate)?$trustedApplicationDate:null);
+            $notification = [];
+            if (BookingRuntimeFeature::submissionEmailEnabled()) {
+                $notificationPdf = $this->storeNotificationPdf();
+                if ($notificationPdf !== null) {
+                    try { $notificationRecipients = \App\Modules\Notification\RecipientDirectory::allRecipients(); }
+                    catch (\Throwable) { $notificationRecipients = []; }
+                    $notification = ['recipients'=>$notificationRecipients,'attachment_path'=>$notificationPdf];
+                }
+            }
+            $result=$this->service->submit($actor,$input,$notification);
+            $submissionCommitted = true;
+            $notificationQueued = (bool)($result['_notification_queued'] ?? false); unset($result['_notification_queued']);
+
             $receipts[$key]=['digest'=>$digest,'request_number'=>$result['request_number']];
             if(count($receipts)>20)$receipts=array_slice($receipts,-20,null,true);
             $_SESSION['booking_submission_receipts']=$receipts;
             unset($_SESSION['booking_submission_keys'][$key]);
+            unset($_SESSION['calendar_submission_dates'][$key]);
+            if (!$notificationQueued && is_string($notificationPdf)) { @unlink($notificationPdf); $notificationPdf=null; }
             $this->json(201,$result);
         }catch(AuthorizationException){$this->json(403,['error'=>'FORBIDDEN']);}
         catch(\InvalidArgumentException $error){
@@ -91,6 +111,23 @@ final class BookingSubmissionController
             default=>['ไม่สามารถส่งคำร้องได้ กรุณาตรวจข้อมูลแล้วลองอีกครั้ง',[]],
         };$this->json(409,['error'=>$error->getMessage(),'message'=>$message,'field_errors'=>$fieldErrors]);}
         catch(\Throwable){$this->json(500,['error'=>'SUBMISSION_UNAVAILABLE','message'=>'ระบบยังไม่สามารถรับคำร้องได้ในขณะนี้']);}
+        finally { if (!$submissionCommitted && is_string($notificationPdf)) @unlink($notificationPdf); }
+    }
+    private function storeNotificationPdf(): ?string
+    {
+        try {
+            $file = $_FILES['notification_pdf'] ?? null;
+            if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
+                || !is_uploaded_file($file['tmp_name']) || (int)($file['size'] ?? 0) < 5 || (int)$file['size'] > 8388608) return null;
+            $handle = fopen($file['tmp_name'], 'rb');
+            $signature = $handle ? fread($handle, 5) : false;
+            if ($handle) fclose($handle);
+            if ($signature !== '%PDF-') return null;
+            $directory = dirname(__DIR__, 2) . '/storage/notifications/attachments';
+            if (!is_dir($directory) && !mkdir($directory, 0770, true) && !is_dir($directory)) return null;
+            $path = $directory . '/' . bin2hex(random_bytes(24)) . '.pdf';
+            return move_uploaded_file($file['tmp_name'], $path) ? $path : null;
+        } catch (\Throwable) { return null; }
     }
     private function json(int $status,array $body): void {http_response_code($status);echo json_encode($body,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);}
 }

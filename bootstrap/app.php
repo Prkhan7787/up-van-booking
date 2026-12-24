@@ -16,6 +16,7 @@ ini_set('log_errors', '1');
 ini_set('error_log', dirname(__DIR__) . '/storage/logs/php.log');
 $requestStage = 'session_initialization';
 ini_set('session.use_strict_mode', '1');
+ini_set('session.use_cookies', '1');
 ini_set('session.use_only_cookies', '1');
 session_name('up_van_session');
 session_save_path(dirname(__DIR__) . '/storage/sessions');

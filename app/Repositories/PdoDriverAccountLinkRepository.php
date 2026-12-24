@@ -34,7 +34,7 @@ final class PdoDriverAccountLinkRepository implements DriverAccountLinkRepositor
         if ($this->db->inTransaction()) throw new \LogicException('Nested Driver account linking is rejected.');
         // Same advisory lock and ascending user-row order as Admin account mutations.
         $lock = $this->db->prepare('SELECT GET_LOCK(:name, :seconds)');
-        $lock->execute(['name'=>'up_van_booking_test:first_admin_provision','seconds'=>5]);
+        $lock->execute(['name'=>(\App\Database\RuntimeDatabase::name().':first_admin_provision'),'seconds'=>5]);
         if ((int)$lock->fetchColumn() !== 1) throw new \RuntimeException('DRIVER_LINK_LOCK_UNAVAILABLE');
         try {
             $this->db->beginTransaction();
@@ -77,7 +77,7 @@ final class PdoDriverAccountLinkRepository implements DriverAccountLinkRepositor
         } finally {
             try {
                 $release = $this->db->prepare('SELECT RELEASE_LOCK(:name)');
-                $release->execute(['name'=>'up_van_booking_test:first_admin_provision']);
+                $release->execute(['name'=>(\App\Database\RuntimeDatabase::name().':first_admin_provision')]);
             } catch (\Throwable) { /* Connection closure releases the named lock. */ }
         }
     }

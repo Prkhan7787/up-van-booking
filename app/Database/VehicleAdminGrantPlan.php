@@ -10,7 +10,7 @@ final class VehicleAdminGrantPlan
 
     public static function evaluate(array $grants, bool $partialRevokes, bool $rolesResolved): array
     {
-        return GrantVerifier::evaluateProfiles($grants,'up_van_booking_test',[
+        return GrantVerifier::evaluateProfiles($grants,RuntimeDatabase::name(),[
             'vehicles'=>self::rules(),
             'vehicles_booking_read'=>self::rules(true),
             'vehicles_vehicle_calendar'=>self::rules(true,true),
@@ -35,7 +35,7 @@ final class VehicleAdminGrantPlan
         // Recognize this exact approved grant union without requiring or probing
         // Booking's optional column for vehicle CRUD.
         $profiles['vehicles_approved_booking_union']=self::rules(true,true,$provinceEnabled,true,$fuelEnabled);
-        return GrantVerifier::evaluateProfiles($grants,'up_van_booking_test',$profiles,$partialRevokes,$rolesResolved);
+        return GrantVerifier::evaluateProfiles($grants,RuntimeDatabase::name(),$profiles,$partialRevokes,$rolesResolved);
     }
 
     public static function evaluateCapability(array $grants,bool $partialRevokes,bool $rolesResolved,bool $provinceEnabled,bool $fuelEnabled): array
@@ -75,22 +75,22 @@ final class VehicleAdminGrantPlan
     {
         $columns=static fn(array $items):string=>implode(', ',array_map(static fn(string $item):string=>'`'.$item.'`',$items));
         return [
-            'GRANT SELECT ('.$columns(self::READ_COLUMNS).'), INSERT ('.$columns(self::WRITE_COLUMNS).'), UPDATE (`registration_number`, `label`, `passenger_capacity`, `is_active`, `updated_by`) ON `up_van_booking_test`.`vehicles` TO \'up_van_auth_test\'@\'127.0.0.1\'',
-            "GRANT SELECT (`vehicle_id`) ON `up_van_booking_test`.`vehicle_assignments` TO 'up_van_auth_test'@'127.0.0.1'",
+            'GRANT SELECT ('.$columns(self::READ_COLUMNS).'), INSERT ('.$columns(self::WRITE_COLUMNS).('), UPDATE (`registration_number`, `label`, `passenger_capacity`, `is_active`, `updated_by`) ON `'.RuntimeDatabase::name().'`.`vehicles` TO \'up_van_auth_test\'@\'127.0.0.1\''),
+            ("GRANT SELECT (`vehicle_id`) ON `".RuntimeDatabase::name()."`.`vehicle_assignments` TO 'up_van_auth_test'@'127.0.0.1'"),
         ];
     }
 
     public static function supplementalProvinceSql(): array
     {
         return [
-            "GRANT SELECT (`registration_province`) ON `up_van_booking_test`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'",
-            "GRANT INSERT (`registration_province`), UPDATE (`registration_province`) ON `up_van_booking_test`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'",
+            ("GRANT SELECT (`registration_province`) ON `".RuntimeDatabase::name()."`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'"),
+            ("GRANT INSERT (`registration_province`), UPDATE (`registration_province`) ON `".RuntimeDatabase::name()."`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'"),
         ];
     }
 
     public static function supplementalRequestedVehicleSql(): string
     {
-        return "GRANT SELECT (`requested_vehicle_id`) ON `up_van_booking_test`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'";
+        return ("GRANT SELECT (`requested_vehicle_id`) ON `".RuntimeDatabase::name()."`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'");
     }
 
     /** Proposal only, derived from verified missing privileges; never grants Booking columns. */
@@ -108,13 +108,13 @@ final class VehicleAdminGrantPlan
         foreach ($missing as $table=>$privileges) {
             $clauses=[];
             foreach ($privileges as $privilege=>$columns) $clauses[]=$privilege.' ('.implode(', ',array_unique($columns)).')';
-            $sql[]='GRANT '.implode(', ',$clauses).' ON `up_van_booking_test`.`'.$table.'` TO \'up_van_auth_test\'@\'127.0.0.1\'';
+            $sql[]='GRANT '.implode(', ',$clauses).(' ON `'.RuntimeDatabase::name().'`.`').$table.'` TO \'up_van_auth_test\'@\'127.0.0.1\'';
         }
         return $sql;
     }
 
     public static function supplementalFuelSql(): array
     {
-        return ["GRANT SELECT (`fuel_type`), INSERT (`fuel_type`), UPDATE (`fuel_type`) ON `up_van_booking_test`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'"];
+        return [("GRANT SELECT (`fuel_type`), INSERT (`fuel_type`), UPDATE (`fuel_type`) ON `".RuntimeDatabase::name()."`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'")];
     }
 }

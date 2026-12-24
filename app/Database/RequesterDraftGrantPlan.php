@@ -23,8 +23,8 @@ final class RequesterDraftGrantPlan
         $columns=static fn(array $items):string=>implode(', ',array_map(static fn(string $item):string=>'`'.$item.'`',$items));
         $account="'up_van_auth_test'@'127.0.0.1'";
         return [
-            'GRANT SELECT ('.$columns(self::READ_COLUMNS).'), INSERT ('.$columns([...self::EDIT_COLUMNS,'requester_id','created_by','updated_by']).'), UPDATE ('.$columns([...self::EDIT_COLUMNS,'updated_by','version']).') ON `up_van_booking_test`.`booking_requests` TO '.$account,
-            'GRANT INSERT (`booking_request_id`, `from_status`, `to_status`, `changed_by`, `booking_version`) ON `up_van_booking_test`.`booking_status_history` TO '.$account,
+            'GRANT SELECT ('.$columns(self::READ_COLUMNS).'), INSERT ('.$columns([...self::EDIT_COLUMNS,'requester_id','created_by','updated_by']).'), UPDATE ('.$columns([...self::EDIT_COLUMNS,'updated_by','version']).(') ON `'.RuntimeDatabase::name().'`.`booking_requests` TO ').$account,
+            ('GRANT INSERT (`booking_request_id`, `from_status`, `to_status`, `changed_by`, `booking_version`) ON `'.RuntimeDatabase::name().'`.`booking_status_history` TO ').$account,
         ];
     }
 }

@@ -3,6 +3,8 @@ declare(strict_types=1);
 namespace App\Modules\Booking;
 
 use App\Core\AuthorizationException;
+use App\Core\BookingRuntimeFeature;
+use App\Modules\Notification\BookingSubmitNotifier;
 use App\Models\AuthenticatedPrincipal;
 use App\Services\AuthorizationPolicy;
 
@@ -15,10 +17,10 @@ final class BookingSubmissionService
         $this->workflow=new BookingWorkflowService($repo,new BookingTransitionPolicy(new DenyBookingScope(),new VerifiedSubmissionRequirements()));
     }
 
-    public function submit(AuthenticatedPrincipal $actor,BookingSubmissionInput $input): array
+    public function submit(AuthenticatedPrincipal $actor,BookingSubmissionInput $input,array $notification=[]): array
     {
         if(!(new AuthorizationPolicy())->allows($actor->roles,'booking.submit_own'))throw new AuthorizationException();
-        return $this->repo->transaction(function()use($actor,$input):array{
+        return $this->repo->transaction(function()use($actor,$input,$notification):array{
             $requesterName=$this->repo->activeUserDisplayName($actor->userId);
             if($requesterName===null)throw new AuthorizationException();
             if($input->driverUserId===null)throw new \InvalidArgumentException('BOOKING_DRIVER_REQUIRED');
@@ -44,7 +46,18 @@ final class BookingSubmissionService
             $this->repo->appendDraftHistory($id,$actor->userId);
             $this->repo->auditDraftCreated($id,$actor->userId);
             $state=$this->workflow->transitionInTransaction($actor,$id,1,'submitted');
-            return ['id'=>$id,'request_number'=>$number,'status'=>$state->status,'information_complete'=>BookingRequestCompleteness::missing($input->fields+['requested_vehicle_id'=>$input->vehicleId])===[],'schedule_reserved'=>BookingRequestCompleteness::hasSchedule($input->fields+['requested_vehicle_id'=>$input->vehicleId])];
+            $notificationQueued = false;
+            if ($notification !== [] && BookingRuntimeFeature::submissionEmailEnabled()) {
+                $notificationQueued = BookingSubmitNotifier::enqueueInTransaction(
+                    $this->repo,
+                    $id,
+                    $number,
+                    $input->fields,
+                    is_array($notification['recipients'] ?? null) ? $notification['recipients'] : [],
+                    is_string($notification['attachment_path'] ?? null) ? $notification['attachment_path'] : null,
+                );
+            }
+            return ['id'=>$id,'request_number'=>$number,'status'=>$state->status,'_notification_queued'=>$notificationQueued,'information_complete'=>BookingRequestCompleteness::missing($input->fields+['requested_vehicle_id'=>$input->vehicleId])===[],'schedule_reserved'=>BookingRequestCompleteness::hasSchedule($input->fields+['requested_vehicle_id'=>$input->vehicleId])];
         });
     }
 

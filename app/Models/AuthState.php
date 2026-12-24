@@ -12,6 +12,7 @@ final class AuthState
         public readonly bool $active,
         public readonly int $authVersion,
         public readonly array $roles,
+        public readonly ?string $displayName = null,
     ) {
         if ($userId < 1 || $authVersion < 0) throw new \InvalidArgumentException('Invalid authorization state.');
         foreach ($roles as $role) {

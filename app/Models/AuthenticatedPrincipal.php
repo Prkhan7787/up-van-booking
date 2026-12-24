@@ -9,5 +9,6 @@ final class AuthenticatedPrincipal
         public readonly int $userId,
         public readonly int $authVersion,
         public readonly array $roles,
+        public readonly ?string $displayName = null,
     ) {}
 }

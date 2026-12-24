@@ -44,7 +44,7 @@ final class BookingCapabilityGrantGuard
     public static function evaluate(array $grants,array $requirements,bool $partialRevokes,bool $rolesResolved,bool $fuelEnabled):array
     {
         $union=ConnectionFactory::evaluateAuthRuntimeGrants($grants,$partialRevokes,$rolesResolved,$fuelEnabled);
-        $capability=GrantVerifier::evaluate($grants,MigrationTarget::TEST,$requirements,$partialRevokes,$rolesResolved);
+        $capability=GrantVerifier::evaluate($grants,RuntimeDatabase::name(),$requirements,$partialRevokes,$rolesResolved);
         // Other module privileges are accepted ONLY after the entire account matches a reviewed union.
         return ['status'=>$union['status']==='PASS' && $capability['missing_privileges']===[]?'PASS':'FAIL',
             'missing_privileges'=>$capability['missing_privileges'],

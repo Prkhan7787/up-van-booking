@@ -6,6 +6,6 @@
 <?php foreach (['destination'=>'จุดหมาย','purpose'=>'วัตถุประสงค์','passenger_count'=>'จำนวนผู้เดินทาง','created_at'=>'สร้างเมื่อ'] as $key=>$label): ?><div class="rounded-xl bg-slate-50 p-4"><dt class="text-sm font-semibold text-slate-600"><?= e($label) ?></dt><dd class="mt-1 break-words"><?= e((string)($booking[$key] ?? '—')) ?></dd></div><?php endforeach; ?>
 <div class="rounded-xl bg-slate-50 p-4"><dt class="text-sm font-semibold text-slate-600">สถานะ</dt><dd class="mt-1 break-words"><?= e(\App\Modules\Booking\OfficerBookingDisplay::status((string)($booking['workflow_status'] ?? ''))[0]) ?></dd></div>
 </dl>
-<a href="<?= e('/bookings/document?'.http_build_query(['id'=>$booking['id']])) ?>" class="mt-6 inline-flex min-h-11 items-center rounded-xl bg-up px-4 py-2 font-bold text-white">ดูเอกสาร A4</a>
+<a href="<?= e(app_base().'/bookings/document?'.http_build_query(['id'=>$booking['id']])) ?>" class="mt-6 inline-flex min-h-11 items-center rounded-xl bg-up px-4 py-2 font-bold text-white">ดูเอกสาร A4</a>
 <p class="mt-4 text-sm text-slate-600">แสดงข้อมูลแบบอ่านอย่างเดียว การแก้ไข Draft ยังไม่เปิดใช้</p>
 </section>

@@ -24,7 +24,7 @@ final class PdoRequesterDraftRepository implements RequesterDraftRepository
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME)!=='mysql' || $db->getAttribute(PDO::ATTR_ERRMODE)!==PDO::ERRMODE_EXCEPTION || $db->getAttribute(PDO::ATTR_EMULATE_PREPARES)!==false) throw new \RuntimeException('BOOKING_PDO_REJECTED');
         $identity=$db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
         try {$db->query('SELECT user_id, action, entity_type, entity_id FROM audit_logs LIMIT 0');$this->personalArchiveReadable=true;} catch (\Throwable) {}
-        if (($identity['db_name'] ?? '')!=='up_van_booking_test' || ($identity['account_name'] ?? '')!=='up_van_auth_test@127.0.0.1') throw new \RuntimeException('BOOKING_TARGET_REJECTED');
+        if (($identity['db_name'] ?? '')!==\App\Database\RuntimeDatabase::name() || ($identity['account_name'] ?? '')!=='up_van_auth_test@127.0.0.1') throw new \RuntimeException('BOOKING_TARGET_REJECTED');
         $this->activeRequest = BookingSoftDelete::available($db) ? ' AND deleted_at IS NULL' : '';
         if (in_array($capability,['draft_delete','submitted_delete'],true) && $this->activeRequest==='') throw new \RuntimeException('BOOKING_SOFT_DELETE_SCHEMA_UNVERIFIED');
         $resolved=GrantVerifier::currentUserGrants($db);
@@ -37,13 +37,13 @@ final class PdoRequesterDraftRepository implements RequesterDraftRepository
             if ($evaluation['status']!=='PASS') throw new \RuntimeException($capability==='submitted_delete' ? 'BOOKING_SUBMITTED_DELETE_GRANTS_REJECTED' : 'BOOKING_DRAFT_DELETE_GRANTS_REJECTED');
             return;
         }
-        $evaluation=GrantVerifier::evaluate($resolved['grants'],'up_van_booking_test',RequesterBookingReadGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
-        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],'up_van_booking_test',RequesterBookingReadGrantPlan::rules(true),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
-        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],'up_van_booking_test',\App\Database\BookingCalendarGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
-        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],'up_van_booking_test',\App\Database\BookingCalendarGrantPlan::rules(true),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
-        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],'up_van_booking_test',\App\Database\VehicleCalendarGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
-        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],'up_van_booking_test',\App\Database\VehicleAdminGrantPlan::rules(true),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
-        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],'up_van_booking_test',\App\Database\VehicleAdminGrantPlan::rules(true,true),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
+        $evaluation=GrantVerifier::evaluate($resolved['grants'],\App\Database\RuntimeDatabase::name(),RequesterBookingReadGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
+        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],\App\Database\RuntimeDatabase::name(),RequesterBookingReadGrantPlan::rules(true),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
+        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],\App\Database\RuntimeDatabase::name(),\App\Database\BookingCalendarGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
+        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],\App\Database\RuntimeDatabase::name(),\App\Database\BookingCalendarGrantPlan::rules(true),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
+        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],\App\Database\RuntimeDatabase::name(),\App\Database\VehicleCalendarGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
+        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],\App\Database\RuntimeDatabase::name(),\App\Database\VehicleAdminGrantPlan::rules(true),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
+        if ($evaluation['status']!=='PASS') $evaluation=GrantVerifier::evaluate($resolved['grants'],\App\Database\RuntimeDatabase::name(),\App\Database\VehicleAdminGrantPlan::rules(true,true),(bool)$identity['partial_revokes'],$resolved['roles_resolved']);
         if ($this->activeRequest !== '') $evaluation=\App\Database\BookingCapabilityGrantGuard::evaluate($resolved['grants'],RequesterBookingReadGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved'],\App\Database\RuntimeColumnProbe::inspect($db,'vehicles','fuel_type')['status']==='PRESENT');
         if ($evaluation['status']!=='PASS') throw new \RuntimeException('BOOKING_READ_GRANTS_REJECTED');
     }

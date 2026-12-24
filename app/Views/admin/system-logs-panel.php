@@ -1,19 +1,19 @@
 <?php
 declare(strict_types=1);
-$systemLogBaseUrl = $systemLogBaseUrl ?? '/admin/system-logs';
+$systemLogBaseUrl = $systemLogBaseUrl ?? app_base().'/admin/system-logs';
 $systemLogQuerySeparator = str_contains($systemLogBaseUrl, '?') ? '&' : '?';
 ?>
 <?php if (!empty($systemLogEmbedded)): ?><h2 class="text-xl font-black text-up">System Log</h2><?php else: ?><h1 class="workspace-page-title">System Log</h1><?php endif; ?>
 <p class="mt-2 text-sm leading-6 text-slate-600">อ่านเหตุการณ์ที่ระบบบันทึกไว้ · ปัจจุบันรองรับ Authentication และการจัดการบัญชี ไม่ใช่ประวัติ Workflow ที่ยังไม่เปิดใช้งาน · รายละเอียดแสดงเฉพาะข้อมูลที่ปลอดภัย</p>
 <?php if ($error!==null): ?><p role="alert" class="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-red-900"><?= e($error) ?></p><?php endif; ?>
-<form method="get" action="<?= e($systemLogBaseUrl) ?>" class="mt-6 grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2">
+<form method="get" action="<?= e($systemLogBaseUrl) ?>" class="mt-6 grid min-w-0 gap-4 rounded-xl border border-up-100 bg-white p-5 shadow-sm sm:grid-cols-2">
     <label class="min-w-0 text-sm font-semibold">ประเภทเหตุการณ์ (รหัสตรงกัน)<input name="action" maxlength="100" value="<?= e($filter->action) ?>" placeholder="เช่น auth.login.success" class="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3"></label>
     <label class="min-w-0 text-sm font-semibold">รหัสผู้ดำเนินการ<input name="actor" inputmode="numeric" value="<?= e((string)($filter->actor ?? '')) ?>" class="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3"></label>
     <label class="min-w-0 text-sm font-semibold">วันที่เริ่มต้น (เวลาประเทศไทย)<input type="date" name="from" value="<?= e($filter->from) ?>" class="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3"></label>
     <label class="min-w-0 text-sm font-semibold">วันที่สิ้นสุด<input type="date" name="to" value="<?= e($filter->to) ?>" class="mt-2 min-h-11 w-full min-w-0 rounded-lg border border-slate-300 px-3"></label>
     <button class="min-h-11 rounded-lg bg-up px-4 font-bold text-white" type="submit">ค้นหา Log</button><a href="<?= e($systemLogBaseUrl) ?>" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-up px-4 font-semibold text-up">ล้างตัวกรอง</a>
 </form>
-<section class="mt-6 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white" aria-label="รายการเหตุการณ์">
+<section class="mt-6 min-w-0 overflow-hidden rounded-xl border border-up-100 bg-white shadow-sm" aria-label="รายการเหตุการณ์">
     <div class="overflow-x-auto"><table class="w-full min-w-[700px] text-left text-sm">
     <thead class="bg-slate-50"><tr><?php foreach (['เวลา','ผู้ดำเนินการ','เหตุการณ์','ข้อมูลอ้างอิง','รายละเอียด'] as $heading): ?><th class="px-4 py-3" scope="col"><?= e($heading) ?></th><?php endforeach; ?></tr></thead>
     <tbody><?php foreach ($rows as $row): ?><tr class="border-t border-slate-200 align-top">

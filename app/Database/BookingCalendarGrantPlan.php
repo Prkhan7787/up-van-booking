@@ -17,8 +17,8 @@ final class BookingCalendarGrantPlan
         $account="'up_van_auth_test'@'127.0.0.1'";
         return [
             RequesterBookingReadGrantPlan::supplementalSql(),
-            "GRANT SELECT (`id`, `is_active`, `passenger_capacity`) ON `up_van_booking_test`.`vehicles` TO {$account}",
-            "GRANT SELECT (`vehicle_id`, `status`, `starts_at`, `ends_at`) ON `up_van_booking_test`.`vehicle_assignments` TO {$account}",
+            "GRANT SELECT (`id`, `is_active`, `passenger_capacity`) ON `" . RuntimeDatabase::name() . "`.`vehicles` TO {$account}",
+            "GRANT SELECT (`vehicle_id`, `status`, `starts_at`, `ends_at`) ON `" . RuntimeDatabase::name() . "`.`vehicle_assignments` TO {$account}",
         ];
     }
 }

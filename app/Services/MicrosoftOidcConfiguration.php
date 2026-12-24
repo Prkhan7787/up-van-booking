@@ -32,6 +32,10 @@ final class MicrosoftOidcConfiguration
 
     public static function fromRuntimeEnvironment(): ?self
     {
+        // This runtime currently exposes only the explicitly gated local/test auth path.
+        // A production environment needs its own reviewed identity/database runtime.
+        $appEnvironment=strtolower(trim(Env::get('APP_ENV','production')));
+        if (!in_array($appEnvironment,['local','development','test'],true)||!\App\Core\AuthFeature::testExecutionEnabled()) return null;
         return self::fromEnvironment([
             'MICROSOFT_LOGIN_ENABLED'=>Env::get('MICROSOFT_LOGIN_ENABLED'),
             'MICROSOFT_TENANT_ID'=>Env::get('MICROSOFT_TENANT_ID'),
@@ -56,5 +60,13 @@ final class MicrosoftOidcConfiguration
             'code_challenge_method'=>'S256',
         ], '', '&', PHP_QUERY_RFC3986);
         return 'https://login.microsoftonline.com/'.$this->tenantId.'/oauth2/v2.0/authorize?'.$query;
+    }
+
+    public function applicationRoot(): string
+    {
+        $path=parse_url($this->redirectUri,PHP_URL_PATH);
+        if (!is_string($path) || !str_ends_with($path,'/auth/callback.php')) return '/';
+        $prefix=substr($path,0,-strlen('/auth/callback.php'));
+        return $prefix===''?'/':rtrim($prefix,'/').'/';
     }
 }

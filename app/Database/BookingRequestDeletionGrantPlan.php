@@ -36,13 +36,13 @@ final class BookingRequestDeletionGrantPlan
         return [
             // Keep every column grant separate: combined column grants appeared in
             // SHOW GRANTS but were ineffective in local MySQL 8.4.9 privilege probes.
-            "GRANT SELECT (`driver_acknowledged_at`) ON `up_van_booking_test`.`vehicle_assignments` TO {$account}",
-            "GRANT SELECT (`actual_return_at`) ON `up_van_booking_test`.`vehicle_assignments` TO {$account}",
-            "GRANT UPDATE (`status`) ON `up_van_booking_test`.`vehicle_assignments` TO {$account}",
-            "GRANT UPDATE (`cancelled_at`) ON `up_van_booking_test`.`vehicle_assignments` TO {$account}",
-            "GRANT UPDATE (`cancelled_by`) ON `up_van_booking_test`.`vehicle_assignments` TO {$account}",
-            "GRANT UPDATE (`cancellation_reason`) ON `up_van_booking_test`.`vehicle_assignments` TO {$account}",
-            "GRANT UPDATE (`updated_by`) ON `up_van_booking_test`.`vehicle_assignments` TO {$account}",
+            "GRANT SELECT (`driver_acknowledged_at`) ON `" . RuntimeDatabase::name() . "`.`vehicle_assignments` TO {$account}",
+            "GRANT SELECT (`actual_return_at`) ON `" . RuntimeDatabase::name() . "`.`vehicle_assignments` TO {$account}",
+            "GRANT UPDATE (`status`) ON `" . RuntimeDatabase::name() . "`.`vehicle_assignments` TO {$account}",
+            "GRANT UPDATE (`cancelled_at`) ON `" . RuntimeDatabase::name() . "`.`vehicle_assignments` TO {$account}",
+            "GRANT UPDATE (`cancelled_by`) ON `" . RuntimeDatabase::name() . "`.`vehicle_assignments` TO {$account}",
+            "GRANT UPDATE (`cancellation_reason`) ON `" . RuntimeDatabase::name() . "`.`vehicle_assignments` TO {$account}",
+            "GRANT UPDATE (`updated_by`) ON `" . RuntimeDatabase::name() . "`.`vehicle_assignments` TO {$account}",
         ];
     }
 }

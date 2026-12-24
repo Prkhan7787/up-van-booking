@@ -9,7 +9,13 @@ use App\Services\MicrosoftIdTokenValidator;
 final class MicrosoftLoginController
 {
     /** Transport injection is for offline tests; normal web routing uses HTTPS methods below. */
-    public function __construct(private readonly ?\Closure $tokenExchange = null, private readonly ?\Closure $jwksProvider = null) {}
+    public function __construct(
+        private readonly ?\Closure $tokenExchange = null,
+        private readonly ?\Closure $jwksProvider = null,
+        private readonly ?\App\Services\CamsAuthorizationVerifier $camsVerifier = null,
+        private readonly ?\Closure $identityResolver = null,
+        private readonly ?\Closure $authAudit = null
+    ) {}
 
     public function start(): void
     {
@@ -51,6 +57,7 @@ final class MicrosoftLoginController
             || !is_string($pending['nonce']??null) || !is_string($pending['verifier']??null)
             || !is_int($pending['created_at']??null) || $pending['created_at']>time()
             || time()-$pending['created_at']>600 || !hash_equals($pending['state'],$state)) {
+            $this->audit('login.microsoft.failure',null,'oidc_invalid');
             $this->denied(); return;
         }
         try {
@@ -58,15 +65,55 @@ final class MicrosoftLoginController
             $token=$this->tokenExchange!==null ? ($this->tokenExchange)($config,$code,$pending['verifier']) : $this->postToken($config,$code,$pending['verifier']);
             $keys=$this->jwksProvider!==null ? ($this->jwksProvider)($config) : $this->fetchJwks($config);
             $claims=(new MicrosoftIdTokenValidator())->validate($token,$keys,$config,$pending['nonce']);
-            // Factory remains gated and fails closed if schema or reviewed grants are absent.
-            $mapping=\App\Services\MicrosoftIdentityMappingFactory::create();
-            $state=$mapping->resolveIdentity($claims->tid,$claims->oid);
-            if ($state===null) { $this->denied(); return; }
+            // CAMS is the only authority: who may sign in and which roles they get.
+            // The ID token is already signature-, tenant- and nonce-checked above.
+            try { $email=\App\Services\MicrosoftVerifiedEmail::fromClaims($claims); }
+            catch (\Throwable) {
+                $this->audit('login.microsoft.failure',null,'email_missing');
+                $this->denied(); return;
+            }
+            $verifier=$this->camsVerifier ?? \App\Services\CamsAuthorizationFactory::create();
+            try {
+                $cams=$verifier->authorize($email);
+            } catch (\App\Services\CamsAuthorizationDeniedException $e) {
+                $this->audit('cams.authorization.denied',null,$e->reasonCode);
+                $this->denied('บัญชีนี้ยังไม่ได้รับสิทธิ์ใช้งานระบบจองรถในระบบ CAMS กรุณาติดต่อผู้ดูแล'); return;
+            } catch (\App\Services\CamsAuthorizationUnavailableException $e) {
+                $this->audit('cams.authorization.unavailable',null,$e->reasonCode);
+                $this->denied('ไม่สามารถตรวจสอบสิทธิ์กับระบบ CAMS ได้ในขณะนี้ กรุณาลองใหม่ภายหลัง'); return;
+            }
+            $name=is_string($claims->name??null)?$claims->name:null;
+            try {
+                $state=$this->identityResolver!==null
+                    ? ($this->identityResolver)($email,$name,$cams)
+                    : \App\Services\CamsUserProvisioner::create()->resolve($email,$name,$cams);
+            } catch (\App\Services\CamsDriverAccountException) {
+                $this->audit('login.microsoft.failure',null,'account_inactive');
+                $this->denied('อีเมลนี้เป็นบัญชีพนักงานขับรถ กรุณาเข้าสู่ระบบด้วยเบอร์โทรศัพท์หรืออีเมลและรหัสผ่าน'); return;
+            }
+            if (!$state instanceof \App\Models\AuthState) {
+                $this->audit('login.microsoft.failure',null,'account_inactive');
+                $this->denied('บัญชีของคุณในระบบจองรถถูกปิดใช้งาน กรุณาติดต่อผู้ดูแล'); return;
+            }
+            $this->audit('login.microsoft.success',$state->userId,null);
             (new \App\Core\SessionManager())->establish($state->userId,$state->authVersion);
+            $_SESSION['auth_provider']='microsoft_cams';
+            $_SESSION['cams_email']=$email;
+            $_SESSION['cams_authorization_checked_at']=time();
             if (in_array('driver',$state->roles,true)) $_SESSION['driver_welcome_pending']=true;
-            $location=(new \App\Services\AuthorizationPolicy())->landingPath($state->roles);
-            header('Location: '.$location,true,303);
-        } catch (\Throwable) { $this->denied(); }
+            header('Location: '.$config->applicationRoot(),true,303);
+        } catch (\Throwable) { $this->audit('login.microsoft.failure',null,'authentication_failed'); $this->denied(); }
+    }
+
+    private function audit(string $event,?int $userId,?string $reason,?\App\Services\MicrosoftIdentityMappingService $mapping=null): void
+    {
+        try {
+            if ($this->authAudit!==null) { ($this->authAudit)($event,$userId,$reason); return; }
+            if ($mapping!==null) { $mapping->recordAuthenticationEvent($event,$userId,$reason); return; }
+            \App\Services\MicrosoftIdentityMappingFactory::recordAuthenticationEvent($event,$userId,$reason);
+        } catch (\Throwable) {
+            if ($event==='login.microsoft.success') throw new \RuntimeException('AUTH_AUDIT_UNAVAILABLE');
+        }
     }
 
     private function postToken(MicrosoftOidcConfiguration $config,string $code,string $verifier): string
@@ -77,7 +124,7 @@ final class MicrosoftLoginController
             'code'=>$code,'redirect_uri'=>$config->redirectUri,'code_verifier'=>$verifier,
         ],'','&',PHP_QUERY_RFC3986),CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>15,
             CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_HTTPHEADER=>['Accept: application/json','Content-Type: application/x-www-form-urlencoded']]);
-        $body=curl_exec($ch); $status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); curl_close($ch);
+        $body=curl_exec($ch); $status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
         if (!is_string($body)||$status!==200) throw new \RuntimeException('OIDC_TOKEN_EXCHANGE_FAILED');
         $json=json_decode($body,true,16,JSON_THROW_ON_ERROR); unset($body);
         if (!is_array($json)||!is_string($json['id_token']??null)||strlen($json['id_token'])>32768) throw new \RuntimeException('OIDC_TOKEN_RESPONSE_INVALID');
@@ -88,17 +135,17 @@ final class MicrosoftLoginController
     {
         $ch=curl_init('https://login.microsoftonline.com/'.$config->tenantId.'/discovery/v2.0/keys');
         curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_HTTPHEADER=>['Accept: application/json']]);
-        $body=curl_exec($ch); $status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); curl_close($ch);
+        $body=curl_exec($ch); $status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
         if (!is_string($body)||$status!==200) throw new \RuntimeException('OIDC_JWKS_FETCH_FAILED');
         $json=json_decode($body,true,16,JSON_THROW_ON_ERROR); unset($body);
         if (!is_array($json)||!is_array($json['keys']??null)) throw new \RuntimeException('OIDC_JWKS_INVALID');
         return $json;
     }
 
-    private function denied(): void
+    private function denied(string $message='ไม่สามารถยืนยันการเข้าสู่ระบบด้วยบัญชี Microsoft ได้ กรุณาลองใหม่อีกครั้ง'): void
     {
         http_response_code(403);
-        View::render('auth/unavailable',['pageTitle'=>'ไม่สามารถเข้าสู่ระบบได้','message'=>'ไม่พบบัญชีภายในที่ผู้ดูแลอนุญาตให้เชื่อมกับบัญชี Microsoft นี้']);
+        View::render('auth/unavailable',['pageTitle'=>'ไม่สามารถเข้าสู่ระบบได้','message'=>$message]);
     }
 
     private static function randomToken(): string

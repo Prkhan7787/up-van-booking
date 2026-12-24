@@ -60,12 +60,33 @@ final class BookingCalendarService
             $clippedStart=$requestStart < $dayStart ? $dayStart : $requestStart;
             $clippedEnd=$requestEnd > $dayEnd ? $dayEnd : $requestEnd;
             [, $color]=OfficerBookingDisplay::status($row['workflow_status']);
-            $result[]=['workflow_status'=>$row['workflow_status'],'color'=>$color,
+            $requesterName=is_string($row['requester_name']??null)?trim($row['requester_name']):'';
+            $result[]=['workflow_status'=>$row['workflow_status'],'requester_name'=>$requesterName,'requester_parts'=>self::splitRequesterName($requesterName),'color'=>$color,
                 'start_time'=>$clippedStart->setTimezone($bangkok)->format('H:i'),
                 'end_time'=>$clippedEnd==$dayEnd ? '24:00' : $clippedEnd->setTimezone($bangkok)->format('H:i')];
         }
         usort($result,static fn(array $a,array $b):int=>[$a['start_time'],$a['end_time']]<=>[$b['start_time'],$b['end_time']]);
         return $result;
+    }
+    /** Best-effort split of the free-text requester_name snapshot into prefix, first name and last name (no DB access). */
+    public static function splitRequesterName(string $name): array
+    {
+        $parts=['prefix'=>'','first_name'=>'','last_name'=>''];
+        $rest=trim((string)preg_replace('/\s+/u',' ',$name));
+        if ($rest==='') return $parts;
+        $prefixes=['ว่าที่ร้อยตรีหญิง','ว่าที่ร้อยตรี','ว่าที่ร.ต.หญิง','ว่าที่ร.ต.','นางสาว','น.ส.','ด.ญ.','ด.ช.','นาย','นาง','ศ.ดร.','รศ.ดร.','ผศ.ดร.','ดร.','ศ.','รศ.','ผศ.','ร.ต.','ร.ท.','ร.อ.'];
+        usort($prefixes,static fn(string $a,string $b):int=>strlen($b)<=>strlen($a));
+        foreach ($prefixes as $prefix) {
+            if (str_starts_with($rest,$prefix)) {
+                $parts['prefix']=$prefix;
+                $rest=trim(substr($rest,strlen($prefix)));
+                break;
+            }
+        }
+        $tokens=$rest==='' ? [] : preg_split('/ /u',$rest,2);
+        $parts['first_name']=$tokens[0] ?? '';
+        $parts['last_name']=$tokens[1] ?? '';
+        return $parts;
     }
     private function allow(AuthenticatedPrincipal $actor): void
     {

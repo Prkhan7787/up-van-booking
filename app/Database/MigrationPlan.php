@@ -6,16 +6,16 @@ final class MigrationPlan
 {
     public const MICROSOFT011=['version'=>'011_microsoft_identities','file'=>'database/proposals/011_microsoft_identities.proposed.sql','sha256'=>'b381d5b7e093398d072dfceb337e1f7b355a204459b4bc723a680cd40f595664','statement_count'=>1];
 
-    /** Independent feature branch: requires 001-009; does not execute or adopt 010. */
+    /** Microsoft identity is additive after the current Driver-enabled 001-010 baseline. */
     public static function microsoft011(): array
     {
-        $baseline=self::load(include009:true); // Revalidates every dependency's pinned SQL.
+        $baseline=self::load(include010:true); // Revalidates every dependency's pinned SQL.
         $entry=self::MICROSOFT011;
         $sql=file_get_contents(dirname(__DIR__,2).'/'.$entry['file']);
         if ($sql===false || !hash_equals($entry['sha256'],hash('sha256',$sql))) throw new SafetyException('MIGRATION_011_SQL_CHECKSUM_REJECTED');
         $entry['statements']=SqlStatements::split($sql);
         if (count($entry['statements'])!==1 || !str_starts_with($entry['statements'][0],'CREATE TABLE microsoft_identities (')) throw new SafetyException('MIGRATION_011_SQL_REJECTED');
-        return ['dependencies'=>$baseline,'migration'=>$entry,'010_policy'=>'must_be_absent'];
+        return ['dependencies'=>$baseline,'migration'=>$entry,'010_policy'=>'must_be_applied_first'];
     }
     public const VEHICLE006=['version'=>'006_vehicle_province_and_requested_vehicle','file'=>'database/drafts/006_vehicle_province_and_requested_vehicle.sql','kind'=>'forward_test','sha256'=>'61c0f5b4fe152c83142d49ba81070a70df2dc352a9073302809cee9696827748','objects'=>[]];
     public const VEHICLE007=['version'=>'007_vehicle_fuel_details','file'=>'database/drafts/007_vehicle_fuel_details.sql','kind'=>'forward_test','sha256'=>'0622c9006ae5be29c583082618e3ec2ef130bd44f39d8373038634d8cc6b03e8','objects'=>[]];
@@ -60,6 +60,41 @@ final class MigrationPlan
         if($include010)$versions[]=self::DRIVER010['version'];
         if (array_keys($seen) !== $versions) throw new SafetyException('Migration sequence is incomplete or out of order.');
         return $plan;
+    }
+
+    /**
+     * Explicit target-aware plan. 005 remains in the test plan and ledger contract;
+     * it is excluded from production only because its pinned manifest entry and
+     * validator both restrict it to up_van_booking_test. Unknown entries fail closed.
+     */
+    public static function forTarget(string $target): array
+    {
+        MigrationTarget::assertKnown($target);
+        $fullPlan = self::load();
+        if ($target === MigrationTarget::TEST) return $fullPlan;
+
+        $productionVersions = array_slice(array_keys(self::PINNED), 0, 4);
+        $testOnlyVersions = [Migration005VehicleValidator::VERSION];
+        $foundTestOnly = [];
+        $productionPlan = [];
+        foreach ($fullPlan as $entry) {
+            $version = (string)$entry['version'];
+            if (in_array($version, $productionVersions, true)
+                && in_array($entry['kind'], ['ddl', 'seed', 'forward'], true)) {
+                $productionPlan[] = $entry;
+                continue;
+            }
+            if (in_array($version, $testOnlyVersions, true) && $entry['kind'] === 'forward_test') {
+                $foundTestOnly[] = $version;
+                continue;
+            }
+            throw new SafetyException('Migration target plan contains an unclassified entry.');
+        }
+        if (array_column($productionPlan, 'version') !== $productionVersions
+            || $foundTestOnly !== $testOnlyVersions) {
+            throw new SafetyException('Production migration plan classification is incomplete.');
+        }
+        return $productionPlan;
     }
 
     public static function assertManifestEntry(array $entry): void
@@ -132,6 +167,11 @@ final class MigrationPlan
     public static function summary(bool $include006=false,bool $include007=false,bool $include008=false): array
     {
         return array_map(static fn(array $m): array => ['version'=>$m['version'], 'file'=>$m['file'], 'sha256'=>$m['sha256'], 'statements'=>count($m['statements']), 'objects'=>$m['objects']], self::load($include006,$include007,$include008));
+    }
+
+    public static function summaryForTarget(string $target): array
+    {
+        return array_map(static fn(array $m): array => ['version'=>$m['version'], 'file'=>$m['file'], 'sha256'=>$m['sha256'], 'statements'=>count($m['statements']), 'objects'=>$m['objects']], self::forTarget($target));
     }
 
     /** Pinned ledger contract, without reading SQL. Execution/preflight must also call load(). */

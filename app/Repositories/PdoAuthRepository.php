@@ -33,14 +33,15 @@ final class PdoAuthRepository implements AuthRepository
 
     public function loadAuthState(int $userId): ?AuthState
     {
-        $query = $this->db->prepare('SELECT u.id, u.is_active, u.auth_version, r.name AS role_name FROM users AS u LEFT JOIN user_roles AS ur ON ur.user_id = u.id LEFT JOIN roles AS r ON r.id = ur.role_id WHERE u.id = :user_id ORDER BY r.name');
+        $query = $this->db->prepare('SELECT u.id, u.is_active, u.auth_version, u.display_name, r.name AS role_name FROM users AS u LEFT JOIN user_roles AS ur ON ur.user_id = u.id LEFT JOIN roles AS r ON r.id = ur.role_id WHERE u.id = :user_id ORDER BY r.name');
         $query->execute(['user_id'=>$userId]);
         $rows = $query->fetchAll(PDO::FETCH_ASSOC);
         if ($rows === []) return null;
         $first = $rows[0];
         $roles = [];
         foreach ($rows as $row) if (is_string($row['role_name'] ?? null)) $roles[] = $row['role_name'];
-        return new AuthState((int)$first['id'], (bool)$first['is_active'], (int)$first['auth_version'], array_values(array_unique($roles)));
+        $displayName = is_string($first['display_name'] ?? null) ? trim($first['display_name']) : null;
+        return new AuthState((int)$first['id'], (bool)$first['is_active'], (int)$first['auth_version'], array_values(array_unique($roles)), $displayName !== '' ? $displayName : null);
     }
 
     public function replacePasswordHash(int $userId, string $passwordHash): void

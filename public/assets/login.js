@@ -40,3 +40,14 @@
   window.addEventListener('pagehide', () => window.clearTimeout(timer));
   window.addEventListener('pageshow', reset);
 })();
+(() => {
+  const toggle = document.querySelector('[data-show-password]');
+  const password = document.getElementById('password');
+  if (!toggle || !password) return;
+  function reveal(show) {
+    password.type = show ? 'text' : 'password';
+    toggle.setAttribute('aria-pressed', String(show));
+  }
+  toggle.addEventListener('click', () => reveal(password.type === 'password'));
+  window.addEventListener('pageshow', () => reveal(false));
+})();

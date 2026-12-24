@@ -19,7 +19,13 @@ final class MicrosoftIdentityMappingFactory
             $revokes=(bool)$db->query('SELECT @@GLOBAL.partial_revokes')->fetchColumn();
             $evaluation=\App\Database\BookingCapabilityGrantGuard::evaluate($resolved['grants'],\App\Database\MicrosoftIdentityGrantPlan::rules(),$revokes,$resolved['roles_resolved'],true);
             if ($evaluation['status']!=='PASS') throw new AdminUsersUnavailableException();
-            return new MicrosoftIdentityMappingService(new PdoAdminUserRepository($db),new PdoMicrosoftIdentityRepository($db));
+            return new MicrosoftIdentityMappingService(new PdoAdminUserRepository($db),new PdoMicrosoftIdentityRepository($db),new AuditLogger($db));
         } catch (\Throwable) { throw new AdminUsersUnavailableException(); }
+    }
+
+    public static function recordAuthenticationEvent(string $event,?int $userId=null,?string $reason=null): void
+    {
+        try { self::create()->recordAuthenticationEvent($event,$userId,$reason); }
+        catch (\Throwable) { AuthenticationAuditFallback::record($event,$reason); }
     }
 }

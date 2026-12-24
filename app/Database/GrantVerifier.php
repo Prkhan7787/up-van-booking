@@ -29,27 +29,43 @@ final class GrantVerifier
      */
     public static function currentUserGrants(PDO $pdo): array
     {
+        // The connection factory and each module guard must still validate the same grant set
+        // independently. Reuse only the read-only SHOW/role result for this exact PDO object
+        // during a native web request; no result crosses a connection or request boundary.
+        static $requestCache = null;
+        $cacheable = in_array(PHP_SAPI, ['cgi-fcgi', 'fpm-fcgi', 'apache2handler', 'cli-server'], true);
+        if ($cacheable) {
+            $requestCache ??= new \WeakMap();
+            if (isset($requestCache[$pdo])) return $requestCache[$pdo];
+        }
+
         $direct = $pdo->query('SHOW GRANTS FOR CURRENT_USER')->fetchAll(PDO::FETCH_COLUMN);
         $mandatory = $pdo->query('SHOW GRANTS')->fetchAll(PDO::FETCH_COLUMN);
         $active = (string)($pdo->query('SELECT CURRENT_ROLE()')->fetchColumn() ?: 'NONE');
         $grants = array_values(array_unique(array_merge($direct, $mandatory)));
-        if ($active === 'NONE') return ['grants'=>$grants,'roles_resolved'=>true,'active_roles'=>$active];
+        if ($active === 'NONE') {
+            $resolved = ['grants'=>$grants,'roles_resolved'=>true,'active_roles'=>$active];
+        } else {
+            // CURRENT_ROLE() returns a SQL-formatted list of account names. Accept only
+            // that grammar before embedding it as identifiers in SHOW GRANTS ... USING.
+            $quoted = "(?:`(?:[^`\\\\]|\\\\.)*`|'(?:[^'\\\\]|\\\\.)*')";
+            $account = $quoted.'@'.$quoted;
+            if (!preg_match('/\\A'.$account.'(?:,'.$account.')*\\z/D', $active)) {
+                $resolved = ['grants'=>$grants,'roles_resolved'=>false,'active_roles'=>'PRESENT'];
+            } else {
+                try {
+                    $expanded = $pdo->query('SHOW GRANTS FOR CURRENT_USER USING '.$active)->fetchAll(PDO::FETCH_COLUMN);
+                    $resolved = ['grants'=>array_values(array_unique(array_merge($grants, $expanded))), 'roles_resolved'=>true, 'active_roles'=>'PRESENT'];
+                } catch (PDOException) {
+                    $resolved = ['grants'=>$grants,'roles_resolved'=>false,'active_roles'=>'PRESENT'];
+                }
+            }
+        }
 
-        // CURRENT_ROLE() returns a SQL-formatted list of account names. Accept only
-        // that grammar before embedding it as identifiers in SHOW GRANTS ... USING.
-        $quoted = "(?:`(?:[^`\\\\]|\\\\.)*`|'(?:[^'\\\\]|\\\\.)*')";
-        $account = $quoted.'@'.$quoted;
-        if (!preg_match('/\A'.$account.'(?:,'.$account.')*\z/D', $active)) {
-            return ['grants'=>$grants,'roles_resolved'=>false,'active_roles'=>'PRESENT'];
-        }
-        try {
-            $expanded = $pdo->query('SHOW GRANTS FOR CURRENT_USER USING '.$active)->fetchAll(PDO::FETCH_COLUMN);
-            return ['grants'=>array_values(array_unique(array_merge($grants, $expanded))), 'roles_resolved'=>true, 'active_roles'=>'PRESENT'];
-        } catch (PDOException) {
-            return ['grants'=>$grants,'roles_resolved'=>false,'active_roles'=>'PRESENT'];
-        }
+        // Even unresolved roles are cached only as a fail-closed result; query exceptions above escape uncached.
+        if ($cacheable) $requestCache[$pdo] = $resolved;
+        return $resolved;
     }
-
     /**
      * Rules support table-wide lists (legacy) or column maps, e.g.
      * ['users'=>['SELECT'=>['id','username'],'UPDATE'=>['password_hash']]].

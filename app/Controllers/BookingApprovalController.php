@@ -18,34 +18,34 @@ final class BookingApprovalController
         if (!(new AuthorizationPolicy())->allows($actor->roles, 'reports.view')) throw new AuthorizationException();
         if (!BookingRuntimeFeature::officerReadEnabled()) { http_response_code(503); echo 'ระบบยังไม่เปิดอ่านรายงาน'; return; }
         View::renderWithWorkspaceLayout('booking/report', ['pageTitle'=>'รายงานคำร้อง','activeNav'=>'reports',
-            'workspaceRoles'=>$actor->roles,'workspaceAuthenticated'=>true,'rows'=>(new \App\Services\BookingReportService())->statusTotals()]);
+            'workspaceRoles'=>$actor->roles,'workspaceAuthenticated'=>true,'workspaceDisplayName'=>$actor->displayName,'rows'=>(new \App\Services\BookingReportService())->statusTotals()]);
     }
 
     public function index(AuthenticatedPrincipal $actor): void
     {
-        header('Location: /officer/booking-requests', true, 303);
+        header('Location: '.app_url('/officer/booking-requests'), true, 303);
     }
 
     public function detail(AuthenticatedPrincipal $actor): void
     {
-        header('Location: /officer/booking-requests', true, 303);
+        header('Location: '.app_url('/officer/booking-requests'), true, 303);
     }
 
     public function legacyIndex(): void
     {
-        header('Location: /officer/booking-requests', true, 303);
+        header('Location: '.app_url('/officer/booking-requests'), true, 303);
     }
 
     public function legacyDetail(): void
     {
         $id = self::positiveInt($_GET['id'] ?? null);
-        header('Location: /officer/booking-requests', true, 303);
+        header('Location: '.app_url('/officer/booking-requests'), true, 303);
     }
 
     public function myRequests(AuthenticatedPrincipal $actor): void
     {
         $service = BookingRuntimeFeature::approvalService('read');
-        $layout = ['pageTitle'=>'คำร้องของฉัน','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'activeNav'=>'my-requests'];
+        $layout = ['pageTitle'=>'คำร้องของฉัน','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName,'activeNav'=>'my-requests'];
         if ($service === null) {
             http_response_code(503);
             View::renderWithWorkspaceLayout('booking/unavailable',$layout + ['message'=>'ระบบยังไม่เปิดอ่านคำร้อง']);
@@ -142,7 +142,13 @@ final class BookingApprovalController
         } catch (AuthorizationException) {
             $this->json(403, 'FORBIDDEN', 'บัญชีนี้ไม่มีสิทธิ์ทำรายการ');
         } catch (\InvalidArgumentException $error) {
-            $this->json(422, $error->getMessage(), 'บันทึกข้อมูลเอกสารไม่ได้');
+            $message = match ($error->getMessage()) {
+                'BOOKING_OFFICER_RESULT_REQUIRED'=>'กรุณาเลือกผลในส่วนที่ 3',
+                'BOOKING_OFFICER_RESULT_REASON_REQUIRED'=>'กรุณาระบุเหตุผลที่ไม่สามารถจัดรถให้ได้',
+                'SIGNER_NAME_MISMATCH'=>'ชื่อผู้ลงนามไม่ตรงกับชื่อผู้ขอในเอกสาร',
+                default=>'บันทึกข้อมูลเอกสารไม่ได้',
+            };
+            $this->json(422, $error->getMessage(), $message);
         } catch (\DomainException $error) {
             $message = match ($error->getMessage()) {
                 'BOOKING_NOTIFICATION_ALREADY_PUBLISHED'=>'คำร้องนี้แจ้งผลให้ผู้ขอแล้ว',

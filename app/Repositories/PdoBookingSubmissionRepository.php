@@ -6,6 +6,7 @@ use App\Database\BookingSubmissionGrantPlan;
 use App\Database\BookingApprovalGrantPlan;
 use App\Modules\Booking\BookingApprovalRepository;
 use App\Modules\Booking\BookingSubmissionRepository;
+use App\Modules\Notification\TransactionalNotificationOutbox;
 use App\Modules\Booking\BookingState;
 use App\Database\BookingOfficerReadGrantPlan;
 use App\Database\BookingOfficerEditGrantPlan;
@@ -17,7 +18,7 @@ use App\Services\AuditLogger;
 use PDO;
 
 /** Candidate test runtime adapter; it is instantiated only after explicit execution and write gates. */
-final class PdoBookingSubmissionRepository implements BookingSubmissionRepository, BookingApprovalRepository, OfficerBookingDeletionRepository
+final class PdoBookingSubmissionRepository implements BookingSubmissionRepository, BookingApprovalRepository, OfficerBookingDeletionRepository, TransactionalNotificationOutbox
 {
     private bool $snapshotEnabled=false;
     private bool $personalArchiveReadable=false;
@@ -36,7 +37,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
         if($db->getAttribute(PDO::ATTR_DRIVER_NAME)!=='mysql'||$db->getAttribute(PDO::ATTR_ERRMODE)!==PDO::ERRMODE_EXCEPTION||$db->getAttribute(PDO::ATTR_EMULATE_PREPARES)!==false)throw new \RuntimeException('BOOKING_PDO_REJECTED');
         $identity=$db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
         try {$db->query('SELECT user_id, action, entity_type, entity_id FROM audit_logs LIMIT 0');$this->personalArchiveReadable=true;} catch (\Throwable) {}
-        if(($identity['db_name']??'')!=='up_van_booking_test'||($identity['account_name']??'')!=='up_van_auth_test@127.0.0.1')throw new \RuntimeException('BOOKING_TARGET_REJECTED');
+        if(($identity['db_name']??'')!==\App\Database\RuntimeDatabase::name()||($identity['account_name']??'')!=='up_van_auth_test@127.0.0.1')throw new \RuntimeException('BOOKING_TARGET_REJECTED');
         $deletionSchema = BookingSoftDelete::available($db);
         $this->activeRequest = $deletionSchema ? ' AND deleted_at IS NULL' : '';
         if ($capability === 'officer_delete' && !$deletionSchema) throw new \RuntimeException('BOOKING_SOFT_DELETE_SCHEMA_REQUIRED');
@@ -53,13 +54,23 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
             'officer_delete'=>BookingCapabilityGrantGuard::merge(BookingOfficerReadGrantPlan::rules(true), BookingSubmissionGrantPlan::rules(true), BookingSoftDelete::READ_GRANTS, BookingSoftDelete::WRITE_GRANTS),
             default=>throw new \RuntimeException('BOOKING_CAPABILITY_REJECTED'),
         };
-        $columns=$db->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='up_van_booking_test' AND TABLE_NAME='booking_requests' AND COLUMN_NAME='submitted_at'")->fetchAll(PDO::FETCH_COLUMN);
+        $columns=$db->query(("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='".\App\Database\RuntimeDatabase::name()."' AND TABLE_NAME='booking_requests' AND COLUMN_NAME='submitted_at'"))->fetchAll(PDO::FETCH_COLUMN);
         if($columns!==['submitted_at'])throw new \RuntimeException('BOOKING_SUBMITTED_AT_SCHEMA_UNVERIFIED');
         $status=\App\Database\BookingCapabilityGrantGuard::evaluate($resolved['grants'],$plan,(bool)$identity['partial_revokes'],$resolved['roles_resolved'],\App\Database\RuntimeColumnProbe::inspect($db,'vehicles','fuel_type')['status']==='PRESENT');
         if($status['status']!=='PASS')throw new \RuntimeException('BOOKING_RUNTIME_GRANTS_REJECTED');
-        $delivery = GrantVerifier::evaluate($resolved['grants'],'up_van_booking_test',BookingApprovalGrantPlan::DELIVERY_READ,
+        $delivery = GrantVerifier::evaluate($resolved['grants'],\App\Database\RuntimeDatabase::name(),BookingApprovalGrantPlan::DELIVERY_READ,
             (bool)$identity['partial_revokes'],$resolved['roles_resolved']);
         $this->deliveryReadable = $delivery['missing_privileges']===[];
+    }
+    public function enqueueEmail(int $entityId,string $dedupeKey,array $payload): bool
+    {
+        $this->requireTransaction();
+        try {
+            $json=json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+            $q=$this->db->prepare("INSERT IGNORE INTO notification_outbox (entity_id,event_type,channel,audience,dedupe_key,payload,status,next_attempt_at) VALUES (:entity,'booking_submitted','email','staff',:dedupe,:payload,'pending',UTC_TIMESTAMP())");
+            $q->execute(['entity'=>$entityId,'dedupe'=>$dedupeKey,'payload'=>$json]);
+            return $q->rowCount()===1;
+        } catch (\Throwable) { error_log('BOOKING_NOTIFY_OUTBOX_UNAVAILABLE'); return false; }
     }
     public function transaction(callable $operation): mixed
     {
@@ -76,7 +87,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     {
         // The exclusive vehicle row lock serializes every submission/assignment writer;
         // use a plain read here so no UPDATE grant is needed on request rows.
-        $this->requireTransaction();$sql="SELECT id FROM booking_requests WHERE requested_vehicle_id=:vehicle AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned','closed_rejected') AND requested_start_at<:ends AND requested_end_at>:starts".$this->activeRequest;if($excludeBookingId!==null)$sql.=' AND id<>:exclude_id';$sql.=' LIMIT 1';$q=$this->db->prepare($sql);$params=['vehicle'=>$vehicleId,'ends'=>$endUtc,'starts'=>$startUtc];if($excludeBookingId!==null)$params['exclude_id']=$excludeBookingId;$q->execute($params);return $q->fetchColumn()!==false;
+        $this->requireTransaction();$sql="SELECT id FROM booking_requests WHERE requested_vehicle_id=:vehicle AND workflow_status IN ('submitted','under_review','awaiting_assignment','assigned') AND requested_start_at<:ends AND requested_end_at>:starts".$this->activeRequest;if($excludeBookingId!==null)$sql.=' AND id<>:exclude_id';$sql.=' LIMIT 1';$q=$this->db->prepare($sql);$params=['vehicle'=>$vehicleId,'ends'=>$endUtc,'starts'=>$startUtc];if($excludeBookingId!==null)$params['exclude_id']=$excludeBookingId;$q->execute($params);return $q->fetchColumn()!==false;
     }
     public function hasAssignmentConflict(int $vehicleId,string $startUtc,string $endUtc): bool
     {
@@ -162,6 +173,8 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
             $metadata['channel'] = 'in_app';
         } elseif ($event === 'booking.officer_result.notified' && $before->status === $after->status) {
             $metadata['channel'] = 'officer_result';
+        } elseif ($event === 'booking.requester_signed' && $before->status === $after->status) {
+            // Requester digital acknowledgement on the current document revision.
         } elseif ($event !== 'booking.status_changed') {
             throw new \InvalidArgumentException('BOOKING_AUDIT_ACTION_INVALID');
         }
@@ -207,7 +220,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
                 b.requested_vehicle_id,b.requested_start_at,b.requested_end_at,b.workflow_status,b.submitted_at,
                 v.label AS vehicle_label,v.registration_number,v.registration_province".$snapshotColumn."
             FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id
-            WHERE b.workflow_status<>'draft'".$this->activeRequest.
+            WHERE b.workflow_status<>'draft'".str_replace('deleted_at','b.deleted_at',$this->activeRequest).
             " ORDER BY b.submitted_at IS NULL ASC,b.submitted_at DESC,b.id DESC LIMIT :limit";
         $q=$this->db->prepare($sql);$q->bindValue(':limit',$limit,PDO::PARAM_INT);$q->execute();
         return $q->fetchAll(PDO::FETCH_ASSOC);
@@ -217,11 +230,12 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
     {
         if ($id < 1) return null;
         $snapshotColumn=$this->snapshotEnabled?',b.a4_request_data':'';
-        $sql = "SELECT b.id,b.request_number,b.requester_name,b.destination,b.pickup_location,
+        $sql = "SELECT b.id,b.requester_id,b.version,b.request_number,b.requester_name,b.destination,b.pickup_location,
                 b.requested_vehicle_id,b.requested_start_at,b.requested_end_at,b.workflow_status,b.submitted_at,
-                v.label AS vehicle_label,v.registration_number,v.registration_province".$snapshotColumn."
+                v.label AS vehicle_label,v.registration_number,v.registration_province,
+                v.registration_number AS requested_vehicle_registration,v.registration_province AS requested_vehicle_province".$snapshotColumn."
             FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id
-            WHERE b.id=:id AND b.workflow_status<>'draft'".$this->activeRequest;
+            WHERE b.id=:id AND b.workflow_status<>'draft'".str_replace('deleted_at','b.deleted_at',$this->activeRequest);
         $q=$this->db->prepare($sql);$q->execute(['id'=>$id]);$row=$q->fetch(PDO::FETCH_ASSOC);
         return $row?:null;
     }
@@ -236,7 +250,7 @@ final class PdoBookingSubmissionRepository implements BookingSubmissionRepositor
         $sql = 'SELECT '.$this->readColumns().',v.label AS requested_vehicle_label,
             v.registration_number AS requested_vehicle_registration,v.registration_province AS requested_vehicle_province,
             '.$this->deliveryColumn()." FROM booking_requests b LEFT JOIN vehicles v ON v.id=b.requested_vehicle_id
-            WHERE b.id=:id AND b.workflow_status<>'draft'".$this->activeRequest;
+            WHERE b.id=:id AND b.workflow_status<>'draft'".str_replace('deleted_at','b.deleted_at',$this->activeRequest);
         $params = ['id'=>$id];
         if ($owner !== null) {
             $sql .= ' AND b.requester_id=:owner';

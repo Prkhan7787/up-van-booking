@@ -21,12 +21,12 @@ final class PdoAdminUserRepository implements AdminUserRepository
             throw new AdminUsersUnavailableException();
         }
         $identity = $db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
-        if (($identity['db_name'] ?? null) !== 'up_van_booking_test' || ($identity['account_name'] ?? null) !== 'up_van_auth_test@127.0.0.1') throw new AdminUsersUnavailableException();
+        if (($identity['db_name'] ?? null) !== \App\Database\RuntimeDatabase::name() || ($identity['account_name'] ?? null) !== 'up_van_auth_test@127.0.0.1') throw new AdminUsersUnavailableException();
         $resolved = GrantVerifier::currentUserGrants($db);
         $evaluation=\App\Database\BookingCapabilityGrantGuard::evaluate($resolved['grants'],AdminUserGrantPlan::deletionRules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved'],true);
         if ($evaluation['status'] !== 'PASS') throw new AdminUsersUnavailableException();
         // The whole account already matched a reviewed union above.
-        $driverGrant = GrantVerifier::evaluate($resolved['grants'], 'up_van_booking_test', AdminUserGrantPlan::driverCreationRules(), (bool)$identity['partial_revokes'], $resolved['roles_resolved']);
+        $driverGrant = GrantVerifier::evaluate($resolved['grants'], \App\Database\RuntimeDatabase::name(), AdminUserGrantPlan::driverCreationRules(), (bool)$identity['partial_revokes'], $resolved['roles_resolved']);
         $this->driverCreationEnabled = $driverGrant['missing_privileges'] === [];
     }
 
@@ -69,7 +69,7 @@ final class PdoAdminUserRepository implements AdminUserRepository
     {
         if ($this->db->inTransaction()) throw new \RuntimeException('Nested account transaction rejected.');
         $q=$this->db->prepare('SELECT GET_LOCK(:name, :seconds)');
-        $q->execute(['name'=>'up_van_booking_test:first_admin_provision','seconds'=>5]);
+        $q->execute(['name'=>(\App\Database\RuntimeDatabase::name().':first_admin_provision'),'seconds'=>5]);
         if ((int)$q->fetchColumn()!==1) throw new AdminUsersUnavailableException();
         try {
             // Work checks must see a booking committed while we waited for its owner or driver lock.
@@ -79,7 +79,7 @@ final class PdoAdminUserRepository implements AdminUserRepository
             if ($this->db->inTransaction()) $this->db->rollBack();
             throw $error;
         } finally {
-            try { $q=$this->db->prepare('SELECT RELEASE_LOCK(:name)'); $q->execute(['name'=>'up_van_booking_test:first_admin_provision']); }
+            try { $q=$this->db->prepare('SELECT RELEASE_LOCK(:name)'); $q->execute(['name'=>(\App\Database\RuntimeDatabase::name().':first_admin_provision')]); }
             catch (\Throwable) { /* Connection closure releases the advisory lock. */ }
         }
     }

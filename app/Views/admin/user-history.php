@@ -13,7 +13,7 @@ $describeSnapshot=static function(mixed $snapshot): string {
 <section id="user-history" tabindex="-1" class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6" aria-labelledby="history-title">
     <div class="flex flex-wrap items-start justify-between gap-3"><div><h2 id="history-title" class="text-xl font-bold text-up">ประวัติการเปลี่ยนแปลง<?= $historyUser!==null ? ' · '.e($historyUser['username']) : '' ?></h2>
     <?php if ($historyUser!==null): ?><p class="mt-2 text-sm text-slate-600">วันที่สร้างบัญชี <time datetime="<?= e(str_replace(' ','T',(string)$historyUser['created_at']).'Z') ?>"><?= e(format_system_timestamp((string)$historyUser['created_at'])) ?></time></p><?php endif; ?></div>
-    <a href="<?= e('/admin/users?'.http_build_query($historyBase)) ?>" class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-up">ปิดประวัติ</a></div>
+    <a href="<?= e(app_base().'/admin/users?'.http_build_query($historyBase)) ?>" class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-up">ปิดประวัติ</a></div>
     <?php if (!empty($historyError)): ?><p role="alert" class="mt-4 rounded-xl border border-up-200 bg-up-50 p-4 text-sm text-slate-700"><?= e($historyError) ?></p>
     <?php elseif ($historyRows===[]): ?><p class="mt-5 text-sm text-slate-600">ไม่พบรายการประวัติใน audit_logs</p>
     <?php else: ?><ol class="mt-5 divide-y divide-slate-200">
@@ -25,8 +25,8 @@ $describeSnapshot=static function(mixed $snapshot): string {
         </li><?php endforeach; ?>
     </ol>
     <nav aria-label="หน้าประวัติบัญชี" class="mt-4 flex flex-wrap items-center gap-4 text-sm">
-        <?php if ($historyPage>1): ?><a class="inline-flex min-h-11 items-center font-semibold text-up" href="<?= e('/admin/users?'.http_build_query($historyBase+['history'=>$historyUser['id'],'history_page'=>$historyPage-1]).'#user-history') ?>">ก่อนหน้า</a><?php endif; ?>
+        <?php if ($historyPage>1): ?><a class="inline-flex min-h-11 items-center font-semibold text-up" href="<?= e(app_base().'/admin/users?'.http_build_query($historyBase+['history'=>$historyUser['id'],'history_page'=>$historyPage-1]).'#user-history') ?>">ก่อนหน้า</a><?php endif; ?>
         <span>หน้าประวัติ <?= e((string)$historyPage) ?></span>
-        <?php if ($historyHasNext): ?><a class="inline-flex min-h-11 items-center font-semibold text-up" href="<?= e('/admin/users?'.http_build_query($historyBase+['history'=>$historyUser['id'],'history_page'=>$historyPage+1]).'#user-history') ?>">ถัดไป</a><?php endif; ?>
+        <?php if ($historyHasNext): ?><a class="inline-flex min-h-11 items-center font-semibold text-up" href="<?= e(app_base().'/admin/users?'.http_build_query($historyBase+['history'=>$historyUser['id'],'history_page'=>$historyPage+1]).'#user-history') ?>">ถัดไป</a><?php endif; ?>
     </nav><?php endif; ?>
 </section>

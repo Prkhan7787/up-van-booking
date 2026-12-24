@@ -17,7 +17,7 @@ final class PdoSystemLogRepository implements SystemLogRepository
     {
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME)!=='mysql' || $db->getAttribute(PDO::ATTR_ERRMODE)!==PDO::ERRMODE_EXCEPTION || $db->getAttribute(PDO::ATTR_EMULATE_PREPARES)!==false) throw new SystemLogUnavailableException();
         $identity=$db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
-        if (($identity['db_name'] ?? null)!=='up_van_booking_test' || ($identity['account_name'] ?? null)!=='up_van_auth_test@127.0.0.1') throw new SystemLogUnavailableException();
+        if (($identity['db_name'] ?? null)!==\App\Database\RuntimeDatabase::name() || ($identity['account_name'] ?? null)!=='up_van_auth_test@127.0.0.1') throw new SystemLogUnavailableException();
         $resolved=GrantVerifier::currentUserGrants($db);
         $fuelType=RuntimeColumnProbe::inspect($db,'vehicles','fuel_type');
         if ($fuelType['status']==='ERROR') throw new SystemLogUnavailableException();

@@ -30,13 +30,30 @@ final class BookingApprovalService
         }
 
         $this->repo->transaction(function () use ($actor, $id, $version, $post, $result): void {
-            $edit = BookingSubmissionService::editInTransaction($this->repo, $actor, $id, $version, $post, true, $result['approval_outcome']==='approved');
+            $operatorName = trim((string)($actor->displayName ?? ''));
+            if ($operatorName === '' || !A4RequestSnapshot::validDocumentText($operatorName)) {
+                throw new \DomainException('BOOKING_OFFICER_NAME_REQUIRED');
+            }
+            $actionAt = new \DateTimeImmutable('now', new \DateTimeZone('Asia/Bangkok'));
+            $operatorFields = [
+                'officer_printed_name'=>$operatorName,
+                'officer_day'=>$actionAt->format('j'),
+                'officer_month'=>$actionAt->format('n'),
+                'officer_year'=>(string)((int)$actionAt->format('Y') + 543),
+            ];
+            $authoritativePost = array_replace($post, $operatorFields);
+            $edit = BookingSubmissionService::editInTransaction($this->repo, $actor, $id, $version, $authoritativePost, true, $result['approval_outcome']==='approved');
             $row = $this->lockedRow($id, $edit['version'], self::EDITABLE);
             $snapshot = json_decode($row['a4_request_data'], true, 32, JSON_THROW_ON_ERROR);
             $priorDraft = A4RequestSnapshot::section3($row['a4_request_data'], 'section3_draft');
             $priorDecision = A4RequestSnapshot::section3($row['a4_request_data'], 'section3_decision');
             // This field is not editable by the officer; retain a previously prepared printed name only.
             $result['approver_printed_name'] = (string)($priorDraft['approver_printed_name'] ?? $priorDecision['approver_printed_name'] ?? '');
+            $result = array_replace($result, $operatorFields, [
+                'officer_action_actor_user_id'=>$actor->userId,
+                'officer_action_name'=>$operatorName,
+                'officer_action_at'=>$actionAt->format(\DateTimeInterface::ATOM),
+            ]);
             $snapshot = A4RequestSnapshot::withSection3($row['a4_request_data'], 'section3_officer_result', $result);
             $state = $this->state($row);
             if ($state->status === 'submitted') $state = $this->transition($actor, $state, 'under_review');

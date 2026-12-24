@@ -21,7 +21,7 @@ final class RuntimeColumnProbe
         $metadataStatus='UNKNOWN';$metadataCode=null;
         try {
             $metadata=$db->prepare('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=:schema AND TABLE_NAME=:table AND COLUMN_NAME=:column');
-            $metadata->execute(['schema'=>'up_van_booking_test','table'=>$table,'column'=>$column]);
+            $metadata->execute(['schema'=>RuntimeDatabase::name(),'table'=>$table,'column'=>$column]);
             $found=$metadata->fetchColumn();
             if(is_string($found) && $found===$column)$metadataStatus='PRESENT';
             else $metadataStatus='NOT_VISIBLE';

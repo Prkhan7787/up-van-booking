@@ -24,6 +24,6 @@ final class RequesterSubmittedDeletionGrantPlan
     /** Proposed only; applying this grant requires separate approval. */
     public static function supplementalSql(): string
     {
-        return "GRANT SELECT (updated_by) ON up_van_booking_test.booking_requests TO 'up_van_auth_test'@'127.0.0.1'";
+        return ("GRANT SELECT (updated_by) ON ".RuntimeDatabase::name().".booking_requests TO 'up_van_auth_test'@'127.0.0.1'");
     }
 }

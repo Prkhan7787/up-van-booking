@@ -30,7 +30,7 @@ final class AdminMicrosoftIdentityController
         catch (AdminUserInputException $e) {http_response_code(422);$error=$e->getMessage();}
         catch (\Throwable) {http_response_code(503);$error='ระบบผูกบัญชี Microsoft ยังไม่พร้อม กรุณาติดต่อผู้ดูแล';}
         View::renderWithWorkspaceLayout('admin/microsoft-identity',$model+['error'=>$error,'pageTitle'=>'ผูกบัญชี Microsoft 365',
-            'activeNav'=>'admin-users','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles]);
+            'activeNav'=>'admin-users','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName]);
     }
     public function submit(?AuthenticatedPrincipal $actor): void
     {
@@ -42,7 +42,7 @@ final class AdminMicrosoftIdentityController
             $action=$_POST['action']??null;
             if (!is_string($action)) throw new AdminUserInputException('คำขอไม่ถูกต้อง');
             $this->service->change($actor,$id,$version,$action,$_POST['tenant_id']??null,$_POST['object_id']??null);
-            header('Location: /admin/users/microsoft?user_id='.$id,true,303);
+            header('Location: '.app_url('/admin/users/microsoft?user_id=').$id,true,303);
         } catch (AuthorizationException $e) {throw $e;}
         catch (AdminUserInputException $e) {http_response_code(422);echo e($e->getMessage());}
         catch (\Throwable) {http_response_code(503);echo 'ระบบผูกบัญชี Microsoft ยังไม่พร้อม กรุณาติดต่อผู้ดูแล';}

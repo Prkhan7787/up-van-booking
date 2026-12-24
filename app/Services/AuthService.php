@@ -11,8 +11,6 @@ use App\Models\AuthState;
 
 final class AuthService
 {
-    private readonly string $dummyHash;
-
     public function __construct(
         private readonly AuthRepository $repository,
         private readonly LoginRateLimiter $rateLimiter,
@@ -20,7 +18,7 @@ final class AuthService
         private readonly SessionManager $sessions,
         private readonly AuthEventLogger $events,
     ) {
-        $this->dummyHash = $hasher->dummyHash();
+        // The Argon2id dummy hash is built lazily in login(); building it here cost ~0.4 s on every page.
     }
 
     public function login(string $identifier, string $password, string $sourceAddress, ?string $requiredRole = null): AuthenticatedPrincipal
@@ -35,8 +33,9 @@ final class AuthService
         $result = $this->rateLimiter->attempt($rateKey, $sourceAddress, function () use ($lookupIdentifier, $emailValid, $phone, $password, $requiredRole, &$state): bool {
             $account = $lookupIdentifier !== null ? $this->repository->findLoginAccount($lookupIdentifier) : null;
             if ($account !== null && ($account->phoneLogin !== !$emailValid)) $account = null;
-            $verified = $account?->verify($password, $this->hasher, $this->dummyHash)
-                ?? $this->hasher->verify($password, $this->dummyHash);
+            $dummyHash = $this->hasher->dummyHash();
+            $verified = $account?->verify($password, $this->hasher, $dummyHash)
+                ?? $this->hasher->verify($password, $dummyHash);
 
             if (!$verified || $account === null || !$account->active) return false;
 
@@ -44,6 +43,8 @@ final class AuthService
             if ($candidate === null || !$candidate->active || $candidate->userId !== $account->id) return false;
             if (($requiredRole === 'driver' || in_array('driver', $candidate->roles, true))
                 && $candidate->roles !== ['driver']) return false;
+            // Staff sign in through Microsoft 365 + CAMS; passwords are for driver accounts only.
+            if ($candidate->roles !== ['driver'] && \App\Core\Env::get('PASSWORD_LOGIN_STAFF_ALLOWED', 'false') !== 'true') return false;
 
             if ($account->requiresRehash($this->hasher) && PasswordPolicy::isValidForSetting($password)) {
                 $this->repository->replacePasswordHash($account->id, $this->hasher->hash($password));
@@ -72,7 +73,7 @@ final class AuthService
             throw $error;
         }
 
-        return new AuthenticatedPrincipal($state->userId, $state->authVersion, $state->roles);
+        return new AuthenticatedPrincipal($state->userId, $state->authVersion, $state->roles, $state->displayName);
     }
 
     /** Logout remains POST + CSRF at the route boundary; this service always destroys the session. */

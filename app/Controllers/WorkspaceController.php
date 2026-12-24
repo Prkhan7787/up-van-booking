@@ -21,7 +21,7 @@ final class WorkspaceController
         $location = ($_GET['tab'] ?? null) === 'system-log' && $policy->allows($principal->roles, 'logs.view')
             ? '/admin/system-logs'
             : $policy->landingPath($principal->roles);
-        header('Location: ' . $location, true, 303);
+        header('Location: ' . app_url($location), true, 303);
     }
 
     public function previewDashboards(): void

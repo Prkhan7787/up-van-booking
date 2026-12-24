@@ -19,7 +19,7 @@ final readonly class BookingSubmissionInput
 
     private function __construct(public ?int $vehicleId, public array $fields, public ?int $driverUserId=null) {}
 
-    public static function fromA4(array $post, ?DateTimeImmutable $now=null, bool $allowPastWindow=false): self
+    public static function fromA4(array $post, ?DateTimeImmutable $now=null, bool $allowPastWindow=false, ?string $trustedApplicationDate=null): self
     {
         $vehicle=$post['vehicle_id']??'';
         if(!is_string($vehicle)||($vehicle!==''&&(!ctype_digit($vehicle)||strlen($vehicle)>10||(int)$vehicle<1)))throw new InvalidArgumentException('BOOKING_VEHICLE_REQUIRED');
@@ -46,6 +46,11 @@ final readonly class BookingSubmissionInput
         if(!is_string($count)||($count!==''&&(!ctype_digit($count)||(int)$count<1||(int)$count>65535)))throw new InvalidArgumentException('BOOKING_COUNT_INVALID');
         $fields['passenger_count']=$count===''?null:(int)$count;
         $fields['application_date']=($now??new DateTimeImmutable('now',new DateTimeZone('Asia/Bangkok')))->setTimezone(new DateTimeZone('Asia/Bangkok'))->format('Y-m-d');
+        if($trustedApplicationDate!==null){
+            $application=DateTimeImmutable::createFromFormat('!Y-m-d',$trustedApplicationDate,new DateTimeZone('Asia/Bangkok'));
+            if($application===false||$application->format('Y-m-d')!==$trustedApplicationDate)throw new InvalidArgumentException('BOOKING_DATE_INVALID');
+            $fields['application_date']=$trustedApplicationDate;
+        }
         $start=self::optionalTravelDateTime($post,'departure');
         $end=self::optionalTravelDateTime($post,'return');
         $localNow=($now??new DateTimeImmutable('now',new DateTimeZone('Asia/Bangkok')))->setTimezone(new DateTimeZone('Asia/Bangkok'));

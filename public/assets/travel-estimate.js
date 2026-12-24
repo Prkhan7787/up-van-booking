@@ -1,3 +1,4 @@
+window.appUrl = window.appUrl || ((p) => ((document.querySelector('meta[name="app-base"]') || {}).content || '') + p);
 'use strict';
 function travelNumbers(outbound, returning, duration, efficiency, price) {
   if (![outbound, returning, duration].every(x => Number.isFinite(x) && x >= 0)) throw Error('ROUTE_MEASURE_INVALID');
@@ -64,7 +65,7 @@ if (typeof document !== 'undefined') {
     const routeStatus = document.getElementById('travel-route-status');
     const clearRouteStatus = () => { routeStatus.textContent = ''; routeStatus.hidden = true; };
     const showRouteStatus = message => { routeStatus.textContent = message; routeStatus.hidden = false; };
-    const localRouting = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+    const routeCache = new Map();
     const routingEndpoint = 'https://router.project-osrm.org/route/v1/driving/';
     let routeRevision = 0, routeController = null, routeTimer = null, routeLayers = [], routeQueue = Promise.resolve(), lastRouteRequest = 0;
     const searchState = {
@@ -231,7 +232,6 @@ if (typeof document !== 'undefined') {
     }
     function scheduleRoute() {
       if (!origin || !destination) return;
-      if (!localRouting) { showRouteStatus('บริการคำนวณเส้นทางยังไม่พร้อมใช้งานในสภาพแวดล้อมนี้'); return; }
       const revision = routeRevision, from = {...origin}, to = {...destination};
       clearRouteStatus();
       routeTimer = window.setTimeout(() => {
@@ -239,6 +239,8 @@ if (typeof document !== 'undefined') {
           if (revision !== routeRevision) return;
           const controller = new AbortController(); routeController = controller;
           const request = async (start, end, direction) => {
+            const cacheKey = `${start.lng},${start.lat};${end.lng},${end.lat}`;
+            if (routeCache.has(cacheKey)) return {...routeCache.get(cacheKey), direction};
             const delay = Math.max(0, 1100 - (Date.now() - lastRouteRequest));
             if (delay) await new Promise(resolve => window.setTimeout(resolve, delay));
             if (controller.signal.aborted || revision !== routeRevision) throw new DOMException('Cancelled', 'AbortError');
@@ -255,6 +257,8 @@ if (typeof document !== 'undefined') {
               }
               const route = readOsrmRoute(data);
               route.http = response.status; route.direction = direction;
+              if (routeCache.size >= 50) routeCache.delete(routeCache.keys().next().value);
+              routeCache.set(cacheKey, route);
               return route;
             } finally { window.clearTimeout(timeout); }
           };
@@ -305,7 +309,7 @@ if (typeof document !== 'undefined') {
       put('fuelType', fuelType); updateFuelEstimate();
       field('fuel_type').value = fuelType;
       try {
-        const response = await fetch('/bookings/travel-estimate/fuel-prices', {credentials: 'same-origin'});
+        const response = await fetch(appUrl('/bookings/travel-estimate/fuel-prices'), {credentials: 'same-origin'});
         if (!response.ok) throw Error('PRICE_UNAVAILABLE');
         const feed = await response.json();
         const matched = fuelPriceFor(feed, fuelType);

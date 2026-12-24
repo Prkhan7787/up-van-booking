@@ -19,12 +19,16 @@ $mainWidth=match($activeNav ?? '') {
 <html lang="th">
 <head>
     <meta charset="UTF-8">
+    <meta name="app-base" content="<?= e(app_base()) ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= e($pageTitle ?? 'พื้นที่ทำงาน') ?> | UP Van Booking</title>
-    <link rel="stylesheet" href="/assets/app.css?v=ui-design-20261214-2">
-    <link rel="stylesheet" href="/assets/sweetalert2.min.css">
-    <script src="/assets/sweetalert2.min.js" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
-    <script src="/assets/app.js?v=calendar-picker-20261214-1" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
+    <title><?= e($pageTitle ?? 'พื้นที่ทำงาน') ?> | UP Car Booking</title>
+    <link rel="stylesheet" href="<?= e(app_base()) ?>/assets/app.css?v=calendar-requester-names-20261215-2">
+    <link rel="stylesheet" href="<?= e(app_base()) ?>/assets/sweetalert2.min.css">
+    <script src="<?= e(app_base()) ?>/assets/sweetalert2.min.js" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
+    <script src="<?= e(app_base()) ?>/assets/app.js?v=calendar-optional-date-range-20261223-3" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
+    <link rel="stylesheet" href="<?= e(app_base()) ?>/assets/typography.css?v=1">
+    <link rel="stylesheet" href="<?= e(app_base()) ?>/assets/shell.css?v=shell-20261221-8">
+    <script src="<?= e(app_base()) ?>/assets/shell.js?v=shell-20261221-8" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
 </head>
 <body class="workspace-shell min-h-screen bg-slate-50 text-slate-900"<?= $driverWelcomePending ? ' data-driver-welcome="true"' : '' ?>>
 <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3">ข้ามไปยังเนื้อหา</a>
@@ -42,6 +46,6 @@ $mainWidth=match($activeNav ?? '') {
         <?= $contentHtml ?>
     </main>
 </div>
-<footer class="workspace-footer mx-auto max-w-7xl px-4 pb-8 text-sm text-slate-600 sm:px-6 lg:px-8">UP Van Booking · มหาวิทยาลัยพะเยา</footer>
+<?php require dirname(__DIR__) . '/partials/site-footer.php'; ?>
 </body>
 </html>

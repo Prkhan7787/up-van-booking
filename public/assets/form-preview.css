@@ -24,12 +24,14 @@ body { margin: 0; background: #e5e5e5; color: #000; }
 .document-number .field.document-number-input { flex: 1 1 8mm; min-width: 5mm; align-items: center; min-height: 6mm; }
 .document-number .field.document-number-input input { height: 6mm; line-height: 6mm; }
 .document-number-divider { flex: 0 0 auto; white-space: nowrap; }
+
+
 .travel-options { display: flex; gap: 18mm; align-items: center; padding: 6mm 0 0 14mm; }
 .travel-options label { display: flex; gap: 4mm; align-items: center; white-space: nowrap; cursor: pointer; }
 input.square, input.circle, span.circle { appearance: none; -webkit-appearance: none; border: .25mm solid #000; background: #fff; padding: 0; margin: 0; flex: 0 0 auto; position: relative; }
 input.square { width: 6.75mm; height: 5.8mm; }
 input.circle, span.circle { width: 7.3mm; height: 4.3mm; border-radius: 50%; display: inline-block; }
-input:checked::after, .circle.checked::after { content: ''; position: absolute; inset: 1mm; background: var(--ink-blue); }
+input:checked, .circle.checked { padding: 1mm; background-color: var(--ink-blue); background-clip: content-box; }
 .circle:checked::after, .circle.checked::after { border-radius: 50%; }
 .main-table { display: grid; grid-template-columns: 51.4% 48.6%; width: 183.4mm; border: .25mm solid #000; min-height: 149mm; }
 .requester-section { padding: .6mm 2mm 0; border-right: .25mm solid #000; min-width: 0; }
@@ -52,13 +54,27 @@ input:checked::after, .circle.checked::after { content: ''; position: absolute; 
 .officer-driver-empty { display: block; padding: 8px 9px; color: #64748b; }
 .destination-line { white-space: normal; align-items: flex-end; }
 .destination-field { align-self: stretch; align-items: flex-end; padding-bottom: .35mm; }
-.field textarea { display: block; position: relative; z-index: 1; pointer-events: auto; cursor: text; width: 100%; min-width: 0; min-height: 4.8mm; height: 4.8mm; padding: 0 1px .2mm; border: 0; border-radius: 0; outline-offset: 1px; resize: none; overflow-x: auto; overflow-y: hidden; white-space: pre; overflow-wrap: normal; word-break: normal; font-family: inherit; font-size: 15pt; line-height: 4.8mm; background: transparent; color: var(--ink-blue); caret-color: var(--ink-blue); }
+.field textarea { display: block; position: relative; z-index: 1; pointer-events: auto; cursor: text; width: 100%; min-width: 0; min-height: 4.8mm; height: 4.8mm; padding: 0 1px .2mm; border: 0; border-radius: 0; outline-offset: 1px; resize: none; overflow: hidden; scrollbar-width: none; white-space: pre; overflow-wrap: normal; word-break: normal; font-family: inherit; font-size: 15pt; line-height: 4.8mm; background: transparent; color: var(--ink-blue); caret-color: var(--ink-blue); }
 .field textarea:focus-visible { outline: none; }
 .destination-field .print-value { white-space: nowrap; overflow: hidden; overflow-wrap: normal; word-break: normal; text-overflow: clip; }
 .field .print-value { display: none; width: 100%; color: var(--ink-blue); white-space: normal; overflow-wrap: anywhere; word-break: normal; font-size: 15pt; line-height: 4.8mm; }
 .document-output { padding: 0 1px; white-space: normal; overflow-wrap: anywhere; line-height: 4.8mm; color: var(--ink-blue); }
 .field:focus-within { background: #f1f1f1; outline: 1px solid #555; }
 .field input:focus-visible { outline: none; }
+@media screen {
+    .field:has(> #requester_affiliation),
+    .field:has(> #requester_affiliation_continued) { align-items: stretch; }
+    .field:has(> #requester_affiliation) > input,
+    .field:has(> #requester_affiliation_continued) > input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; }
+    .field:has(> #requester_affiliation) > .print-value,
+    .field:has(> #requester_affiliation_continued) > .print-value { display: block; position: relative; z-index: 1; width: 100%; min-width: 0; padding: 0 1px; font-size: 15pt; line-height: 4.8mm; white-space: normal; overflow-wrap: anywhere; word-break: normal; }
+    .field:has(> #requester_affiliation):not(:focus-within) > input,
+    .field:has(> #requester_affiliation_continued):not(:focus-within) > input { color: transparent; -webkit-text-fill-color: transparent; }
+    .field:has(> #requester_affiliation):focus-within > .print-value,
+    .field:has(> #requester_affiliation_continued):focus-within > .print-value { visibility: hidden; }
+    .field:has(> #requester_affiliation):focus-within > input,
+    .field:has(> #requester_affiliation_continued):focus-within > input { color: var(--ink-blue); -webkit-text-fill-color: var(--ink-blue); }
+}
 /* The officer form reports validation in the dialog. Keep native invalid styling off the A4 controls. */
 #booking-forward :is(input, textarea):invalid { box-shadow: none; }
 .field.day, .document-output.day { flex: 0 0 10mm; }
@@ -109,6 +125,7 @@ input:checked::after, .circle.checked::after { content: ''; position: absolute; 
 .driver-table p { min-height: 6.5mm; }
 .driver-signature { margin-top: 5mm; }
 .driver-table .name-line { padding-left: 8mm; padding-right: 28mm; }
+.driver-acknowledgement .name-line .field { color: var(--ink-blue); }
 .return-date { margin-top: 3mm; }
 .driver-return .document-output.day { flex-basis: 12mm; }
 .driver-return .document-output.year { flex-basis: 18mm; }
@@ -177,6 +194,8 @@ input:checked::after, .circle.checked::after { content: ''; position: absolute; 
     .paper { margin: 0; box-shadow: none; width: 210mm; min-height: 297mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .field input, .field textarea { display: none; }
     .field .print-value { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 4.8mm; min-height: 4.8mm; }
+    .field:has(> #requester_affiliation) > .print-value,
+    .field:has(> #requester_affiliation_continued) > .print-value { padding: 0 1px; }
     .field input.overflowing + .print-value { line-height: 6.5mm; }
     .section3-uncommitted .print-value { visibility: hidden; }
     .section3-uncommitted input:checked::after { display: none; }
@@ -201,3 +220,143 @@ input:checked::after, .circle.checked::after { content: ''; position: absolute; 
 .pdf-copy .field input,.pdf-copy .field textarea { display:none; }
 .pdf-copy .field .print-value { display:inline; }
 .pdf-copy .officer-driver-trigger,.pdf-copy .officer-driver-popover { display:none !important; }
+
+/* UX review 21 Dec 2026: the A4 sheet scrolls sideways on phones — say so. */
+@media screen and (max-width: 800px) {
+  .paper-viewport::before { content: "เลื่อนซ้าย–ขวาเพื่อดูเอกสารทั้งแผ่น ⇆"; display: block; margin: 0 12px 8px; padding: 6px 10px; border-radius: 8px; background: #f3e8ff; color: #43116e; font: 600 13px/1.4 Tahoma, sans-serif; text-align: center; position: sticky; left: 12px; width: calc(100vw - 48px); }
+  .paper-viewport:focus-visible { outline: 2px solid #43116e; outline-offset: -2px; }
+}
+
+/* UP DMS hand-off panel (officer detail + /officer/booking-requests/dms) */
+.dms-panel { width: min(210mm, 100%); margin: 0 auto 12px; padding: 14px 16px; border: 1px solid #ddd6fe; border-radius: 12px; background: #fff; font: 15px/1.5 Tahoma, sans-serif; color: #1e293b; text-align: center; display: grid; gap: 8px; justify-items: center; }
+.dms-panel-title { margin: 0; font-weight: 700; color: #43116e; }
+.dms-badge { margin: 0; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 14px; }
+.dms-badge.is-waiting { background: #fef3c7; color: #7c4a03; }
+.dms-badge.is-approved { background: #dcfce7; color: #14532d; }
+.dms-send-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; text-decoration: none; }
+[data-dms-handoff-status].is-error { color: #b91c1c; font-weight: 700; }
+@media print { .dms-panel { display: none !important; } }
+
+.dms-check-link { color: #43116e; font-weight: 700; text-underline-offset: 3px; padding: 10px 4px; }
+
+
+/* REJECTION_REASON_LAYOUT_LOCK: keep the two reason rows fixed while editing. */
+.decision-line:has(> .field > #rejection_reason) {
+    box-sizing: border-box;
+    height: 8.5mm;
+    min-height: 8.5mm;
+    max-height: 8.5mm;
+}
+.line.reason-continuation:has(> .field > #rejection_reason_continued) {
+    box-sizing: border-box;
+    height: 6.5mm;
+    min-height: 6.5mm;
+    max-height: 6.5mm;
+}
+.field:has(> #rejection_reason),
+.field:has(> #rejection_reason_continued) {
+    box-sizing: border-box;
+    height: 4.8mm;
+    min-height: 4.8mm;
+    max-height: 4.8mm;
+    margin: 0;
+    padding: 0;
+}
+@media screen {
+    .field:has(> #rejection_reason),
+    .field:has(> #rejection_reason_continued) { align-items: stretch; }
+    .field:has(> #rejection_reason) > input {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0 1px;
+        line-height: 4.8mm;
+    }
+    .field:has(> #rejection_reason) > .print-value,
+    .field:has(> #rejection_reason_continued) > .print-value {
+        display: block;
+        position: relative;
+        z-index: 1;
+        box-sizing: border-box;
+        width: 100%;
+        height: 4.8mm;
+        min-height: 4.8mm;
+        max-height: 4.8mm;
+        min-width: 0;
+        margin: 0;
+        padding: 0 1px;
+        line-height: 4.8mm;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: normal;
+        overflow: hidden;
+    }
+    .field:has(> #rejection_reason):not(:focus-within) > input {
+        color: transparent;
+        -webkit-text-fill-color: transparent;
+    }
+    .field:has(> #rejection_reason):focus-within > .print-value { visibility: hidden; }
+    .field:has(> #rejection_reason):focus-within > input {
+        color: var(--ink-blue);
+        -webkit-text-fill-color: var(--ink-blue);
+    }
+}
+/* AFFILIATION_LAYOUT_LOCK: keep the two affiliation rows fixed while editing. */
+.line:has(> .field > #requester_affiliation),
+.line:has(> .field > #requester_affiliation_continued) {
+    box-sizing: border-box;
+    height: 6.5mm;
+    min-height: 6.5mm;
+    max-height: 6.5mm;
+    align-items: flex-start;
+    margin: 0;
+    padding: 0;
+}
+.field:has(> #requester_affiliation),
+.field:has(> #requester_affiliation_continued) {
+    box-sizing: border-box;
+    height: 4.8mm;
+    min-height: 4.8mm;
+    max-height: 4.8mm;
+    margin: 0;
+    padding: 0;
+    vertical-align: baseline;
+}
+.field:has(> #requester_affiliation) > input,
+.field:has(> #requester_affiliation_continued) > input {
+    box-sizing: border-box;
+    height: 100%;
+    margin: 0;
+    padding: 0 1px;
+    line-height: 4.8mm;
+}
+.field:has(> #requester_affiliation) > .print-value,
+.field:has(> #requester_affiliation_continued) > .print-value {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
+    margin: 0;
+    padding: 0 1px;
+    font-size: 15pt;
+    line-height: 4.8mm;
+}
+.field:has(> #requester_affiliation):focus-within,
+.field:has(> #requester_affiliation_continued):focus-within {
+    background: #f1f1f1;
+    outline: none;
+    box-shadow: inset 0 0 0 1px #555;
+}
+/* AFFILIATION_AUTOFIT: keep each fitted line within its fixed A4 row. */
+.field:has(> #requester_affiliation) > .print-value,
+.field:has(> #requester_affiliation_continued) > .print-value {
+    box-sizing: border-box;
+    height: 4.8mm;
+    min-height: 4.8mm;
+    max-height: 4.8mm;
+    overflow: hidden;
+}

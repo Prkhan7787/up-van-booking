@@ -45,7 +45,7 @@ final class DriverAuthController
         $identifier = PhoneNumberPolicy::normalize($phone) ?? '+';
         try {
             AuthServiceFactory::createTestRuntime(driver: true)->auth->login($identifier, $password, $this->clientAddress(), 'driver');
-            header('Location: /driver/dashboard', true, 303);
+            header('Location: '.app_url('/'), true, 303);
         } catch (\App\Core\AuthenticationException) {
             $this->loginFailed();
         } catch (\Throwable) {
@@ -57,8 +57,11 @@ final class DriverAuthController
     private function loginFailed(): void
     {
         http_response_code(401);
-        View::render('auth/login', ['testAuthEnabled'=>true,
-            'error'=>'ชื่อผู้ใช้ เบอร์โทรศัพท์ หรือรหัสผ่านไม่ถูกต้อง']);
+        View::render('auth/login', [
+            'testAuthEnabled'=>true,
+            'microsoftLoginEnabled'=>AuthFeature::testExecutionEnabled() && \App\Services\MicrosoftOidcConfiguration::fromRuntimeEnvironment()!==null,
+            'error'=>'ชื่อผู้ใช้ เบอร์โทรศัพท์ หรือรหัสผ่านไม่ถูกต้อง',
+        ]);
     }
 
     private function unavailable(): void

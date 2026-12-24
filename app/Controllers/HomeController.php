@@ -10,10 +10,11 @@ final class HomeController
     public function index(?AuthenticatedPrincipal $principal = null): void
     {
         View::render('home', [
-            'appName' => Env::get('APP_NAME', 'UP Van Booking'),
+            'appName' => Env::get('APP_NAME', 'UP Car Booking'),
             'modules' => ModuleCatalog::all(),
             'workspaceAuthenticated' => $principal !== null,
             'workspaceRoles' => $principal?->roles ?? [],
+            'workspaceDisplayName' => $principal?->displayName,
             'activeNav' => 'home',
         ]);
     }

@@ -18,7 +18,7 @@ final class DriverScheduleController
             $data = ($this->schedule ?? DriverFeatureFactory::schedule())->listing($actor);
             $allDrivers = $data['allDrivers'];
             $dashboardTitle = $allDrivers ? 'ภาพรวมงานขับรถทั้งหมด' : 'ภาพรวมงานขับรถของฉัน';
-            View::renderWithWorkspaceLayout('driver/dashboard', ['pageTitle'=>$dashboardTitle,'activeNav'=>'driver-schedule','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'linked'=>$data['linked'],'allDrivers'=>$allDrivers,'assignmentCount'=>count($data['assignments'])]);
+            View::renderWithWorkspaceLayout('driver/dashboard', ['pageTitle'=>$dashboardTitle,'activeNav'=>'driver-schedule','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName,'linked'=>$data['linked'],'allDrivers'=>$allDrivers,'assignmentCount'=>count($data['assignments'])]);
         } catch (\Throwable) { $this->unavailable(); }
     }
 
@@ -26,7 +26,7 @@ final class DriverScheduleController
     {
         try {
             $data = ($this->schedule ?? DriverFeatureFactory::schedule())->listing($actor);
-            View::renderWithWorkspaceLayout('driver/schedule', ['pageTitle'=>'ตารางงานขับรถ','activeNav'=>'driver-schedule','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'linked'=>$data['linked'],'assignments'=>$data['assignments'],'detail'=>null]);
+            View::renderWithWorkspaceLayout('driver/schedule', ['pageTitle'=>'ตารางงานขับรถ','activeNav'=>'driver-schedule','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName,'linked'=>$data['linked'],'assignments'=>$data['assignments'],'detail'=>null]);
         } catch (\Throwable) { $this->unavailable(); }
     }
 
@@ -37,7 +37,7 @@ final class DriverScheduleController
             $service = $this->schedule ?? DriverFeatureFactory::schedule();
             $list = $service->listing($actor);
             $detail = $service->detail($actor, $assignmentId);
-            View::renderWithWorkspaceLayout('driver/schedule', ['pageTitle'=>'รายละเอียดงานขับรถ','activeNav'=>'driver-schedule','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'linked'=>$list['linked'],'assignments'=>$list['assignments'],'detail'=>$detail]);
+            View::renderWithWorkspaceLayout('driver/schedule', ['pageTitle'=>'รายละเอียดงานขับรถ','activeNav'=>'driver-schedule','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName,'linked'=>$list['linked'],'assignments'=>$list['assignments'],'detail'=>$detail]);
         } catch (DriverAssignmentNotFoundException|\InvalidArgumentException) { http_response_code(404); echo 'ไม่พบงานที่ต้องการ'; }
         catch (\Throwable) { $this->unavailable(); }
     }

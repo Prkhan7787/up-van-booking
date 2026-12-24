@@ -7,14 +7,15 @@ use PDOException;
 
 final class ConnectionFactory
 {
-    public static function config(string $purpose = 'runtime'): array
+    /** @param array<string,bool>|null $identity Optional report that carries comparison results only. */
+    public static function config(string $purpose = 'runtime', ?array &$identity = null): array
     {
         $connection = match ($purpose) {
             'runtime' => ['prefix' => 'DB_', 'database' => MigrationTarget::PRODUCTION, 'username' => 'up_van_app'],
             'migration' => ['prefix' => 'MIGRATION_DB_', 'database' => MigrationTarget::PRODUCTION, 'username' => 'up_van_migrator'],
             'test' => ['prefix' => 'TEST_DB_', 'database' => MigrationTarget::TEST, 'username' => 'up_van_test'],
-            'auth_test' => ['prefix' => 'AUTH_TEST_DB_', 'database' => MigrationTarget::TEST, 'username' => 'up_van_auth_test'],
-            'driver_auth_test' => ['prefix' => 'AUTH_TEST_DB_', 'database' => MigrationTarget::TEST, 'username' => 'up_van_auth_test'],
+            'auth_test' => ['prefix' => 'AUTH_TEST_DB_', 'database' => RuntimeDatabase::name(), 'username' => 'up_van_auth_test'],
+            'driver_auth_test' => ['prefix' => 'AUTH_TEST_DB_', 'database' => RuntimeDatabase::name(), 'username' => 'up_van_auth_test'],
             'reset_maintenance' => ['prefix' => 'RESET_MAINTENANCE_DB_', 'database' => MigrationTarget::TEST, 'username' => 'up_van_reset_maintenance'],
             'test_provisioner' => ['prefix' => 'TEST_PROVISIONER_DB_', 'database' => MigrationTarget::TEST, 'username' => 'up_van_test_provisioner'],
             'migration_preflight_test' => ['prefix' => 'MIGRATION_PREFLIGHT_DB_', 'database' => MigrationTarget::TEST, 'username' => Migration010ReadOnlyGrantPlan::ACCOUNT],
@@ -52,6 +53,13 @@ final class ConnectionFactory
         if($purpose===Migration010ApplyGuard::PURPOSE) DriverDatabaseIdentity::assertConfig($config,Migration010ApplyGuard::ACCOUNT);
         if($purpose===Migration011ApplyGuard::PURPOSE) DriverDatabaseIdentity::assertConfig($config,Migration011ApplyGuard::ACCOUNT);
         if($purpose==='reset_maintenance' && ($config['port']!=='3306' || $config['host']!=='127.0.0.1' || $config['database']!==MigrationTarget::TEST))throw new SafetyException('Reset maintenance target rejected.');
+        if ($identity !== null) {
+            $identity['config_database'] = $config['database'] === $connection['database'];
+            $identity['config_username'] = $config['username'] === $connection['username'];
+            $identity['config_host'] = $config['host'] === '127.0.0.1';
+            $identity['config_port'] = ctype_digit($config['port']) && (int)$config['port'] >= 1 && (int)$config['port'] <= 65535;
+            $identity['production_target'] = $config['database'] === MigrationTarget::PRODUCTION;
+        }
         if ($config['database'] !== $connection['database']) throw new SafetyException('Database target rejected.');
         if ($config['username'] !== $connection['username']) throw new SafetyException('MySQL account does not match connection purpose.');
         if ($config['host'] !== '127.0.0.1') throw new SafetyException('MySQL account host must match 127.0.0.1.');
@@ -77,7 +85,7 @@ final class ConnectionFactory
         }
     }
 
-    public static function connect(string $purpose = 'runtime', bool $selectDatabase = true): PDO
+    public static function connect(string $purpose = 'runtime', bool $selectDatabase = true, ?array &$identity = null): PDO
     {
         if ($purpose === Migration011ApplyGuard::PURPOSE) {
             Migration011ApplyGuard::requireApproval();
@@ -87,7 +95,7 @@ final class ConnectionFactory
             Migration010ApplyGuard::requireApproval();
             if (!$selectDatabase) throw new SafetyException('MIGRATION_010_TEST_DATABASE_REQUIRED');
         }
-        $config = self::config($purpose);
+        $config = self::config($purpose, $identity);
         if($purpose==='migration_test_006_resume') Migration006RestoreIdentity::assertConfig($config);
         $pdo = self::openPdo($config, $selectDatabase);
         try {
@@ -102,12 +110,18 @@ final class ConnectionFactory
             if ($purpose === 'driver_auth_test') DriverDatabaseIdentity::inspect($pdo);
             elseif ($purpose === 'migration_preflight_test') DriverDatabaseIdentity::inspect($pdo,Migration010ReadOnlyGrantPlan::ACCOUNT);
             if(in_array($purpose,['migration_test_007','migration_test_008'],true))Migration007TargetIdentity::inspect($pdo);
-            self::assertConnectionIdentity($pdo, $purpose, $config['database'], $config['username'], $config['host'], $selectDatabase);
+            self::assertConnectionIdentity($pdo, $purpose, $config['database'], $config['username'], $config['host'], $selectDatabase, $identity);
             if($purpose==='reset_maintenance' && (string)$pdo->query('SELECT @@server_uuid')->fetchColumn()!=='77218fbd-d66d-11f1-9a0a-5c2886f057d5')throw new SafetyException('Reset maintenance server UUID rejected.');
             $version = (string)$pdo->query('SELECT VERSION()')->fetchColumn();
-            if (!preg_match('/^8\.4\.\d+(?:[-.]|$)/D', $version)) throw new SafetyException('MySQL 8.4 server is required.');
-            if ($selectDatabase && $pdo->query('SELECT DATABASE()')->fetchColumn() !== $config['database']) throw new SafetyException('Connected database target mismatch.');
+            if (!self::versionSupported($version, $purpose)) throw new SafetyException('MySQL 8.4 server is required.');
+            if ($selectDatabase && $pdo->query('SELECT DATABASE()')->fetchColumn() !== $config['database']) {
+                if ($identity !== null) $identity['server_database'] = false;
+                throw new SafetyException('Connected database target mismatch.');
+            }
             $pdo->exec("SET time_zone = '+00:00'");
+            // MySQL 8.0 + mysqlnd negotiates utf8mb4_general_ci for the connection, while the schema uses
+            // utf8mb4_unicode_ci; expressions such as CAST(... AS CHAR) then fail with error 1267. Align them.
+            if (str_starts_with($version, '8.0.')) $pdo->exec('SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci');
             if($purpose==='migration_test_006_resume') self::assertMigration006ResumeGrants($pdo);
             elseif($purpose==='migration_test_006') self::assertMigration006Grants($pdo);
             elseif(in_array($purpose,['migration_test_007','migration_test_008'],true)) self::assertMigration007Grants($pdo);
@@ -120,10 +134,24 @@ final class ConnectionFactory
             elseif($purpose==='driver_auth_test') self::assertDriverAuthGrants($pdo);
             elseif($purpose==='migration_preflight_test') self::assertMigration010ReadOnlyGrants($pdo);
             else self::assertScopedGrants($pdo, $config['database'], in_array($purpose,['migration','migration_test'],true));
+            if ($identity !== null) self::observeServerIdentity($pdo, (int)$config['port'], $identity);
             return $pdo;
         } catch (PDOException $error) {
             throw SafeDatabaseException::fromPdo($error, false);
         }
+    }
+
+    /**
+     * MySQL 8.4.x is accepted for every purpose. The web runtime purposes also accept
+     * MySQL 8.0.16+ (the production server runs 8.0); 8.0.16 is the first release with
+     * partial_revokes and enforced CHECK constraints, which the grant guards and schema rely on.
+     * Migration, reset and provisioning purposes stay 8.4-only.
+     */
+    private static function versionSupported(string $version, string $purpose): bool
+    {
+        if (preg_match('/^8\.4\.\d+(?:[-.]|$)/D', $version)) return true;
+        if (!in_array($purpose, ['runtime', 'auth_test', 'driver_auth_test'], true)) return false;
+        return preg_match('/^8\.0\.(\d+)(?:[-.]|$)/D', $version, $m) === 1 && (int)$m[1] >= 16;
     }
 
     /** Staged SELECT/SHOW-only diagnostic; never returns an unguarded PDO handle. */
@@ -231,7 +259,11 @@ final class ConnectionFactory
         if ($cacheable && $lastInput === $input && $lastResult !== null) {
             return $lastResult;
         }
-        $result = self::evaluateAuthRuntimeGrantsUncached($grants, $partialRevokes, $rolesResolved, $fuelEnabled);
+        $result = $cacheable ? self::readGrantEvaluationCache($input) : null;
+        if ($result === null) {
+            $result = self::evaluateAuthRuntimeGrantsUncached($grants, $partialRevokes, $rolesResolved, $fuelEnabled);
+            if ($cacheable) self::writeGrantEvaluationCache($input, $result);
+        }
         // Store only a completed evaluation; exceptions cannot become a cached PASS.
         // A single entry bounds retention. Callers still enforce status and profile
         // and independently evaluate each module's minimum required privileges.
@@ -240,6 +272,51 @@ final class ConnectionFactory
             $lastResult = $result;
         }
         return $result;
+    }
+
+    /*
+     * Cross-request cache of the grant evaluation (it builds ~2,000 reviewed profiles and took
+     * ~2.8 s per request). The key is a SHA-256 of the exact evaluator input (the live SHOW GRANTS
+     * lines, flags), the runtime database name and the size/mtime of every file in app/Database,
+     * so any grant change or grant-plan code change misses the cache and re-evaluates in full.
+     * SHOW GRANTS itself still runs on every connection. Entries expire after 10 minutes.
+     */
+    private const GRANT_CACHE_TTL = 600;
+
+    private static function grantEvaluationCachePath(string $input): string
+    {
+        $code = '';
+        foreach (glob(__DIR__.'/*.php') ?: [] as $file) $code .= basename($file).':'.(string)@filesize($file).':'.(string)@filemtime($file).';';
+        $key = hash('sha256', RuntimeDatabase::name()."\0".$code."\0".$input);
+        return dirname(__DIR__, 2).'/storage/cache/grant-eval-'.$key.'.ser';
+    }
+
+    private static function readGrantEvaluationCache(string $input): ?array
+    {
+        try {
+            $path = self::grantEvaluationCachePath($input);
+            if (!is_file($path) || time() - (int)@filemtime($path) > self::GRANT_CACHE_TTL) return null;
+            $data = @unserialize((string)@file_get_contents($path), ['allowed_classes' => false]);
+            return is_array($data) && isset($data['status']) && is_string($data['status']) ? $data : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private static function writeGrantEvaluationCache(string $input, array $result): void
+    {
+        try {
+            $path = self::grantEvaluationCachePath($input);
+            $tmp = $path.'.'.bin2hex(random_bytes(6)).'.tmp';
+            if (@file_put_contents($tmp, serialize($result), LOCK_EX) !== false) {
+                if (!@rename($tmp, $path)) @unlink($tmp);
+            }
+            foreach (glob(dirname($path).'/grant-eval-*.ser') ?: [] as $old) {
+                if ($old !== $path && time() - (int)@filemtime($old) > self::GRANT_CACHE_TTL) @unlink($old);
+            }
+        } catch (\Throwable) {
+            // Cache is an optimisation only; evaluation already completed.
+        }
     }
 
     private static function evaluateAuthRuntimeGrantsUncached(array $grants, bool $partialRevokes, bool $rolesResolved, bool $fuelEnabled): array
@@ -325,14 +402,23 @@ final class ConnectionFactory
                 $deletionProfiles[$name.'_account_delete'] = BookingCapabilityGrantGuard::merge($profiles[$name], AdminUserGrantPlan::deletionRules());
             }
         }
-        return GrantVerifier::evaluateProfiles($grants,MigrationTarget::TEST,$deletionProfiles + $profiles,$partialRevokes,$rolesResolved);
+        // Microsoft 365 sign-in on the complete test-site account: the reviewed full
+        // profile plus only the identity-mapping privileges of MicrosoftIdentityGrantPlan.
+        $microsoftProfiles = [];
+        $fullSiteName = $allStatusBaseName.'_all_status_delete_driver_assignment';
+        foreach ([$fullSiteName.'_account_delete' => $deletionProfiles, $fullSiteName => $profiles] as $name => $source) {
+            if (isset($source[$name])) {
+                $microsoftProfiles[$name.'_microsoft'] = BookingCapabilityGrantGuard::merge($source[$name], MicrosoftIdentityGrantPlan::rules());
+            }
+        }
+        return GrantVerifier::evaluateProfiles($grants,RuntimeDatabase::name(),$deletionProfiles + $profiles + $microsoftProfiles,$partialRevokes,$rolesResolved);
     }
 
     public static function assertScopedGrants(PDO $pdo, string $database, bool $allowDdl = false): void
     {
         $purpose = (string)$pdo->query('SELECT CURRENT_USER()')->fetchColumn();
         $partialRevokes = (bool)$pdo->query('SELECT @@GLOBAL.partial_revokes')->fetchColumn();
-        if ($purpose === 'up_van_auth_test@127.0.0.1' && $database === MigrationTarget::TEST) {
+        if ($purpose === 'up_van_auth_test@127.0.0.1' && $database === RuntimeDatabase::name()) {
             $resolved = GrantVerifier::currentUserGrants($pdo);
             $fuelType=RuntimeColumnProbe::inspect($pdo,'vehicles','fuel_type');
             if($fuelType['status']==='ERROR')throw new SafetyException('Runtime fuel schema is inconsistent or not visible.');
@@ -447,29 +533,61 @@ final class ConnectionFactory
         self::validateMigrationIdentity($target, $database, $currentUser);
     }
 
-    private static function assertConnectionIdentity(PDO $pdo, string $purpose, string $database, string $username, string $host, bool $selectDatabase): void
+    private static function assertConnectionIdentity(PDO $pdo, string $purpose, string $database, string $username, string $host, bool $selectDatabase, ?array &$identity = null): void
     {
         $targetPurpose = match ($purpose) {
             'runtime', 'preflight' => MigrationTarget::PRODUCTION,
             'migration' => MigrationTarget::PRODUCTION,
-            'test', 'auth_test', 'driver_auth_test', 'reset_maintenance', 'test_provisioner', 'migration_preflight_test', 'migration_test', 'migration_test_006', 'migration_test_006_resume', 'migration_test_007', 'migration_test_008' => MigrationTarget::TEST,
+            'auth_test', 'driver_auth_test' => RuntimeDatabase::name(),
+            'test', 'reset_maintenance', 'test_provisioner', 'migration_preflight_test', 'migration_test', 'migration_test_006', 'migration_test_006_resume', 'migration_test_007', 'migration_test_008' => MigrationTarget::TEST,
             default => throw new SafetyException('Unknown connection purpose.'),
         };
         if ($selectDatabase) {
             $actualDatabase = $pdo->query('SELECT DATABASE()')->fetchColumn();
+            if ($identity !== null) $identity['server_database'] = $actualDatabase === $database;
             if ($actualDatabase !== $database) {
                 throw new SafetyException('Connected database target mismatch.');
             }
         }
         $currentUser = (string) $pdo->query('SELECT CURRENT_USER()')->fetchColumn();
+        if ($identity !== null) {
+            $separator = strrpos($currentUser, '@');
+            if ($separator !== false) {
+                $identity['server_username'] = substr($currentUser, 0, $separator) === $username;
+                $identity['server_account_host'] = substr($currentUser, $separator + 1) === $host;
+            }
+        }
         if ($currentUser !== $username . '@' . $host || $database !== $targetPurpose) {
             throw new SafetyException('Authenticated MySQL account does not match connection purpose.');
         }
     }
 
+    /** Optional read-only diagnostics, reached only after the existing guards succeed. */
+    private static function observeServerIdentity(PDO $pdo, int $configuredPort, array &$identity): void
+    {
+        try {
+            $server = $pdo->query('SELECT @@port AS server_port, @@server_uuid AS server_uuid')->fetch(PDO::FETCH_ASSOC);
+        } catch (PDOException) {
+            return;
+        }
+        if (!is_array($server)) return;
+
+        if (isset($server['server_port']) && is_numeric($server['server_port'])) {
+            $identity['server_port'] = (int)$server['server_port'] === $configuredPort;
+        }
+
+        // Compare only with an explicit server reference from this runtime.
+        $expectedUuid = strtolower(trim(Env::get('RUNTIME_DB_SERVER_UUID')));
+        $uuidPattern = '/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/D';
+        $actualUuid = strtolower((string)($server['server_uuid'] ?? ''));
+        if (preg_match($uuidPattern, $expectedUuid) === 1 && preg_match($uuidPattern, $actualUuid) === 1) {
+            $identity['server_uuid'] = $actualUuid === $expectedUuid;
+        }
+    }
+
     public static function assertDriverAuthGrants(PDO $pdo): void
     {
-        if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== MigrationTarget::TEST
+        if ($pdo->query('SELECT DATABASE()')->fetchColumn() !== RuntimeDatabase::name()
             || $pdo->query('SELECT CURRENT_USER()')->fetchColumn() !== 'up_van_auth_test@127.0.0.1') {
             throw new SafetyException('Driver authentication database identity rejected.');
         }

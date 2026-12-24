@@ -20,13 +20,15 @@ $officerStatusCards = [
     ['key'=>'rejected','label'=>'ไม่อนุมัติ','tone'=>'red','icon'=>'document'],
 ];
 ?>
-<section class="officer-booking-requests-page rounded-2xl border border-up-200 bg-white px-3 py-3 sm:px-7 sm:py-5">
-    <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+<section class="officer-booking-requests-page rounded-xl border border-up-200 bg-white px-4 py-5 shadow-sm sm:px-8 sm:py-6">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-            <p class="text-sm font-bold text-up">งานยานพาหนะ</p>
-            <h1 class="workspace-page-title mt-1">คำร้องทั้งหมด</h1>
+            <p class="text-sm font-bold tracking-[0.12em] text-[#775A00]">งานยานพาหนะ</p>
+            <div class="mt-1 flex items-center gap-3">
+                <h1 class="workspace-page-title">คำร้องทั้งหมด</h1>
+            </div>
         </div>
-        <form method="get" action="/officer/booking-requests" class="w-full sm:w-auto">
+        <form method="get" action="<?= e(app_base()) ?>/officer/booking-requests" class="w-full sm:w-auto">
             <label for="officer-status-filter" class="sr-only">กรองสถานะ</label>
             <select id="officer-status-filter" name="status" data-officer-status-filter class="min-h-11 w-full rounded-full border border-up-200 bg-white px-4 py-2 text-up-900 focus:border-up focus:outline-none focus:ring-2 focus:ring-up/20 sm:min-w-56">
                 <option value="all" <?= $statusFilter==='all' ? 'selected' : '' ?>>ทุกสถานะ</option>
@@ -108,11 +110,13 @@ $officerStatusCards = [
                     <th scope="col" class="whitespace-nowrap px-3 py-3 text-right font-bold text-up-900">ลบคำร้อง</th>
                 </tr></thead>
                 <tbody class="divide-y divide-slate-200">
+                <?php $dmsStates = (new \App\Services\Dms\DmsDocumentStore())->states(array_map(static fn($r)=>(int)$r['id'], array_slice($rows, 0, 25))); ?>
                 <?php foreach(array_slice($rows, 0, 25) as $row): ?>
                     <?php [$status, $dot] = OfficerBookingDisplay::status((string)$row['workflow_status']); $statusTone = match ($dot) { 'bg-yellow-500'=>'pending', 'bg-green-600'=>'approved', 'bg-red-600'=>'rejected', default=>'neutral' }; ?>
                     <tr>
                         <td class="align-middle px-3 py-3">
                             <span class="booking-status-pill is-<?= e($statusTone) ?>"><?= e($status) ?></span>
+                            <?php $dms = $dmsStates[(int)$row['id']]['status'] ?? null; if ($dms === 'approved'): ?><span class="dms-list-badge is-approved">DMS อนุมัติแล้ว</span><?php elseif ($dms === 'opened'): ?><span class="dms-list-badge is-waiting">อยู่ใน DMS</span><?php endif; ?>
                         </td>
                         <td class="align-middle break-words px-3 py-3"><?= e(($row['requester_name'] ?? '') ?: ($row['requester_username'] ?? '—')) ?></td>
                         <?php $destination = trim((string)($row['destination'] ?? '')); ?>
@@ -124,7 +128,7 @@ $officerStatusCards = [
                                 <?php if (($row['workflow_status']??'')==='draft' && !in_array('admin',$workspaceRoles??[],true)): ?>
                                     <span class="inline-flex min-h-11 items-center px-2 text-sm text-slate-500">ฉบับร่าง</span>
                                 <?php else: ?>
-                                    <a class="inline-flex min-h-11 max-w-full items-center justify-center rounded-full bg-up px-4 text-center font-bold text-white hover:bg-up-900" href="<?= e(($row['workflow_status']??'')==='draft' ? '/bookings/detail?'.http_build_query(['id'=>$row['id']]) : '/officer/booking-requests/detail?'.http_build_query(['id'=>$row['id']])) ?>">ดูรายละเอียด</a>
+                                    <a class="inline-flex min-h-11 max-w-full items-center justify-center rounded-full bg-up px-4 text-center font-bold text-white hover:bg-up-900" href="<?= e(app_base().(($row['workflow_status']??'')==='draft' ? '/bookings/detail?'.http_build_query(['id'=>$row['id']]) : '/officer/booking-requests/detail?'.http_build_query(['id'=>$row['id']]))) ?>">ดูรายละเอียด</a>
                                 <?php endif; ?>
                             </div>
                         </td>
@@ -132,7 +136,7 @@ $officerStatusCards = [
                             <?php if (!empty($canDelete)): ?>
                                 <?php $rowCanDelete = !empty($row['version']) && (!empty($allStatusDeleteEnabled) || (!empty($deleteEnabled) && in_array($row['workflow_status'], ['submitted','under_review'], true))); ?>
                                 <?php $deleteDisabledReason = empty($allStatusDeleteEnabled) && empty($deleteEnabled) ? 'ยังไม่เปิดใช้การลบทุกสถานะ' : (empty($allStatusDeleteEnabled) ? 'ต้องเปิดใช้การลบทุกสถานะก่อน' : 'ข้อมูลเวอร์ชันไม่ถูกต้อง'); ?>
-                                <form method="post" action="/officer/booking-requests/delete" data-booking-delete data-delete-scope="staff">
+                                <form method="post" action="<?= e(app_base()) ?>/officer/booking-requests/delete" data-booking-delete data-delete-scope="staff">
                                     <input type="hidden" name="_token" value="<?= e(!empty($allStatusDeleteEnabled) ? ($allStatusDeleteCsrf ?? '') : ($deleteCsrf ?? '')) ?>">
                                     <input type="hidden" name="booking_id" value="<?= (int)$row['id'] ?>">
                                     <input type="hidden" name="booking_version" value="<?= (int)($row['version'] ?? 0) ?>">

@@ -27,7 +27,7 @@ final class AuthRuntimeGrantPlan
     public static function grantSql(bool $partialRevokes): array
     {
         // These are table/column scope grants, where the schema qualifier is literal.
-        $schema = 'up_van_booking_test';
+        $schema = RuntimeDatabase::name();
         $account = "'up_van_auth_test'@'127.0.0.1'";
         return [
             "GRANT SELECT (`id`, `username`, `email`, `display_name`, `is_active`, `password_hash`, `auth_version`) ON `{$schema}`.`users` TO {$account}",

@@ -1,21 +1,33 @@
 <?php
 declare(strict_types=1);
+$homeDriverWelcomePending = false;
+if (session_status() === PHP_SESSION_ACTIVE && array_key_exists('driver_welcome_pending', $_SESSION)) {
+    $homeDriverWelcomePending = ($workspaceAuthenticated ?? false) === true
+        && is_array($workspaceRoles ?? null)
+        && in_array('driver', $workspaceRoles, true)
+        && $_SESSION['driver_welcome_pending'] === true;
+    unset($_SESSION['driver_welcome_pending']);
+}
 ?>
 <!doctype html>
 <html lang="th">
 <head>
     <meta charset="UTF-8">
+    <meta name="app-base" content="<?= e(app_base()) ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#512D6D">
     <title><?= e($appName) ?> | มหาวิทยาลัยพะเยา</title>
-    <link rel="stylesheet" href="/assets/app.css?v=home-guide-20261214-6">
-    <link rel="stylesheet" href="/assets/sweetalert2.min.css">
-    <script src="/assets/sweetalert2.min.js" defer></script>
-    <script src="/assets/app.js" defer></script>
+    <link rel="stylesheet" href="<?= e(app_base()) ?>/assets/app.css?v=home-promo-20261218-footer-1">
+    <link rel="stylesheet" href="<?= e(app_base()) ?>/assets/sweetalert2.min.css">
+    <script src="<?= e(app_base()) ?>/assets/sweetalert2.min.js" defer></script>
+    <script src="<?= e(app_base()) ?>/assets/app.js" defer></script>
+    <link rel="stylesheet" href="<?= e(app_base()) ?>/assets/typography.css?v=1">
+    <link rel="stylesheet" href="<?= e(app_base()) ?>/assets/shell.css?v=shell-20261221-8">
+    <script src="<?= e(app_base()) ?>/assets/shell.js?v=shell-20261221-8" defer></script>
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased"<?= $homeDriverWelcomePending ? ' data-driver-welcome="true"' : '' ?>>
 <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3">ข้ามไปยังเนื้อหา</a>
-<?php require __DIR__ . '/partials/navigation.php'; ?>
+<?php $activeNav = 'home'; $pageTitle = 'หน้าแรก'; require __DIR__ . '/partials/navigation.php'; ?>
 <?php
 $homePolicy = new App\Services\AuthorizationPolicy();
 $homeRoles = $workspaceRoles ?? [];
@@ -62,12 +74,12 @@ $homeGuideSteps = [
 $homeCanRequest = $homeAuthenticated
     && $homePolicy->allows($homeRoles, 'calendar.view')
     && $homePolicy->allows($homeRoles, 'booking.submit_own');
-$homeRequestHref = !$homeAuthenticated ? '/login' : ($homeCanRequest ? '/bookings/calendar' : '#home-services-title');
+$homeRequestHref = !$homeAuthenticated ? app_url('/login') : ($homeCanRequest ? app_url('/bookings/calendar') : '#home-services-title');
 $homeRequestLabel = !$homeAuthenticated ? 'เข้าสู่ระบบเพื่อขอใช้รถตู้' : ($homeCanRequest ? 'ขอใช้รถตู้' : 'ดูบริการของฉัน');
 ?>
 <main id="main" class="home-page mx-auto w-full px-4 pt-5 sm:px-6 lg:px-8">
     <section class="home-hero" aria-labelledby="home-title">
-        <img class="home-hero-campus" src="/assets/images/home-campus-reference.png" width="420" height="240" alt="" fetchpriority="high" decoding="async">
+        <img class="home-hero-campus" src="<?= e(app_base()) ?>/assets/images/homepage-background-v2.jpg" width="420" height="240" alt="" fetchpriority="high" decoding="async">
         <div class="home-hero-photo-shade" aria-hidden="true"></div>
         <svg class="home-hero-wave" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true">
             <defs>
@@ -82,7 +94,7 @@ $homeRequestLabel = !$homeAuthenticated ? 'เข้าสู่ระบบเ�
         </svg>
         <div class="home-hero-copy">
             <div class="home-brand-lockup">
-                <img src="/assets/images/up-logo-official.png" width="983" height="210" alt="ตราสัญลักษณ์และชื่อมหาวิทยาลัยพะเยา" decoding="async">
+                <img src="<?= e(app_base()) ?>/assets/images/home-brand-logo.png" width="1002" height="413" alt="โลโก้สถาบันนวัตกรรมการเรียนรู้ มหาวิทยาลัยพะเยา" decoding="async" class="home-brand-logo">
             </div>
             <h1 id="home-title">ระบบจองรถตู้</h1>
             <p class="home-hero-description">บริการจองรถตู้ ติดตามคำร้อง และจัดการการเดินทางภายในระบบเดียว</p>
@@ -94,17 +106,22 @@ $homeRequestLabel = !$homeAuthenticated ? 'เข้าสู่ระบบเ�
         </div>
         <section class="home-promo" aria-labelledby="home-promo-title">
             <div class="home-promo-heading">
-                <p>UP VAN BOOKING</p>
+                <p>UP CAR BOOKING</p>
                 <h2 id="home-promo-title">แบบฟอร์ม <strong>จองรถตู้</strong></h2>
                 <span>ส่งคำร้องและติดตามการเดินทางผ่านระบบ</span>
             </div>
             <svg class="home-promo-skyline" viewBox="0 0 640 110" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M0 96h18V67h19V53h13v43h15V42h10V27h15v69h18V64h16V49h13v47h23V36h12V17h16v79h19V57h13V39h19v57h20V65h17V44h13v52h27V31h12V13h17v83h18V54h16V37h16v59h26V66h13V48h17v48h22V27h14v-9h14v78h20V45h18V29h16v67h27V63h15V45h14v51h19V74h18v22h18V96z" fill="currentColor"/>
+                <path d="M0 98V71h27v-9h14v9h6v27z M56 98V46h18V31h16v15h18v52z M113 98V61h12V51h18v10h12v37z M164 98V54h15V43h23v11h15v44z M226 98V69h18V58h14v11h12v29z M279 98V39h18V19h19v20h18v59z M343 98V58h18V48h16v10h10v40z M396 98V46h15V35h20v11h13v52z M453 98V66h14V56h17v10h11v32z M504 98V50h17V40h19v10h19v48z M566 98V57h14V46h19v11h16v41z M624 98V72h16v26z M0 98h640v12H0z" fill="currentColor"/>
             </svg>
             <div class="home-promo-bottom">
-                <img src="/assets/images/university-van-illustration.webp" width="1555" height="687" alt="ภาพประกอบรถตู้" decoding="async">
+                <img src="<?= e(app_base()) ?>/assets/images/university-van-illustration.webp" width="1555" height="687" alt="ภาพประกอบรถตู้" decoding="async">
                 <div class="home-promo-contact">
-                    <span class="home-promo-phone-icon" aria-hidden="true">☎</span>
+                    <span class="home-promo-phone-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" focusable="false">
+                            <path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.61 21 3 13.39 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.46.57 3.58.11.35.03.74-.25 1.02l-2.2 2.19z" fill="currentColor"/>
+                            <path d="M14 4.25a5.75 5.75 0 0 1 5.75 5.75M14 1.5A8.5 8.5 0 0 1 22.5 10" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.6"/>
+                        </svg>
+                    </span>
                     <div>
                         <span>ติดต่อสอบถาม</span>
                         <a href="tel:+6654466705">0 5446 6705</a>
@@ -155,6 +172,6 @@ $homeRequestLabel = !$homeAuthenticated ? 'เข้าสู่ระบบเ�
         </div>
     </section>
 </main>
-<footer class="home-site-footer" aria-label="ส่วนท้ายเว็บไซต์"></footer>
+<?php require __DIR__ . '/partials/site-footer.php'; ?>
 </body>
 </html>

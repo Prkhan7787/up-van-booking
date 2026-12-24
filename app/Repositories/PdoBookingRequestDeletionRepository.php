@@ -22,9 +22,9 @@ final class PdoBookingRequestDeletionRepository implements BookingRequestDeletio
             throw new \RuntimeException('BOOKING_PDO_REJECTED');
         }
         $identity = $db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
-        if (($identity['db_name'] ?? '') !== MigrationTarget::TEST
+        if (($identity['db_name'] ?? '') !== \App\Database\RuntimeDatabase::name()
             || ($identity['account_name'] ?? '') !== 'up_van_auth_test@127.0.0.1'
-            || $db->query('SELECT @@server_uuid')->fetchColumn() !== Migration007TargetIdentity::UUID
+            || $db->query('SELECT @@server_uuid')->fetchColumn() !== \App\Database\RuntimeDatabase::serverUuid()
             || !BookingSoftDelete::available($db)) {
             throw new \RuntimeException('BOOKING_DELETE_TARGET_REJECTED');
         }

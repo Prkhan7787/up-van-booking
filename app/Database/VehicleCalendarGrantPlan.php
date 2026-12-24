@@ -9,7 +9,7 @@ final class VehicleCalendarGrantPlan
 
     public static function evaluate(array $grants,bool $partialRevokes,bool $rolesResolved): array
     {
-        return GrantVerifier::evaluateProfiles($grants,'up_van_booking_test',[
+        return GrantVerifier::evaluateProfiles($grants,RuntimeDatabase::name(),[
             'vehicle_calendar'=>self::rules(),
             'vehicle_calendar_province'=>self::rules(true,false),
             'vehicle_calendar_requested_vehicle'=>self::rules(false,true),
@@ -23,7 +23,7 @@ final class VehicleCalendarGrantPlan
 
     public static function evaluateForSchema(array $grants,bool $partialRevokes,bool $rolesResolved,bool $provinceEnabled,bool $requestedVehicleEnabled): array
     {
-        return GrantVerifier::evaluateProfiles($grants,'up_van_booking_test',[
+        return GrantVerifier::evaluateProfiles($grants,RuntimeDatabase::name(),[
             'vehicle_calendar_schema'=>self::rules($provinceEnabled,$requestedVehicleEnabled),
             'approved_runtime_union_schema'=>VehicleAdminGrantPlan::rules(true,true,$provinceEnabled,$requestedVehicleEnabled),
         ],$partialRevokes,$rolesResolved);
@@ -46,21 +46,21 @@ final class VehicleCalendarGrantPlan
     {
         $account="'up_van_auth_test'@'127.0.0.1'";
         return [
-            "GRANT SELECT (`registration_number`, `label`) ON `up_van_booking_test`.`vehicles` TO {$account}",
-            "GRANT SELECT (`id`, `user_id`, `is_active`) ON `up_van_booking_test`.`drivers` TO {$account}",
-            "GRANT SELECT (`id`, `display_name`, `is_active`) ON `up_van_booking_test`.`users` TO {$account}",
-            "GRANT SELECT (`user_id`, `role_id`) ON `up_van_booking_test`.`user_roles` TO {$account}",
-            "GRANT SELECT (`id`, `name`) ON `up_van_booking_test`.`roles` TO {$account}",
+            "GRANT SELECT (`registration_number`, `label`) ON `" . RuntimeDatabase::name() . "`.`vehicles` TO {$account}",
+            "GRANT SELECT (`id`, `user_id`, `is_active`) ON `" . RuntimeDatabase::name() . "`.`drivers` TO {$account}",
+            "GRANT SELECT (`id`, `display_name`, `is_active`) ON `" . RuntimeDatabase::name() . "`.`users` TO {$account}",
+            "GRANT SELECT (`user_id`, `role_id`) ON `" . RuntimeDatabase::name() . "`.`user_roles` TO {$account}",
+            "GRANT SELECT (`id`, `name`) ON `" . RuntimeDatabase::name() . "`.`roles` TO {$account}",
         ];
     }
 
     public static function supplementalProvinceSql(): string
     {
-        return "GRANT SELECT (`registration_province`) ON `up_van_booking_test`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'";
+        return ("GRANT SELECT (`registration_province`) ON `".RuntimeDatabase::name()."`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'");
     }
 
     public static function supplementalRequestedVehicleSql(): string
     {
-        return "GRANT SELECT (`requested_vehicle_id`) ON `up_van_booking_test`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'";
+        return ("GRANT SELECT (`requested_vehicle_id`) ON `".RuntimeDatabase::name()."`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'");
     }
 }

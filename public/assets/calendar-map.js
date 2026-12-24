@@ -1,3 +1,4 @@
+window.appUrl = window.appUrl || ((p) => ((document.querySelector('meta[name="app-base"]') || {}).content || '') + p);
 (() => {
   const mapNode = document.getElementById('calendar-map');
   const form = document.querySelector('[data-booking-form-link]');
@@ -13,6 +14,7 @@
   const destinationSource = form.elements.namedItem('destination_source');
   const destinationLat = form.elements.namedItem('destination_lat');
   const destinationLng = form.elements.namedItem('destination_lng');
+  const a4Destination = form.querySelector('[data-a4-destination]');
   const pointInputs = {origin: document.getElementById('calendar-origin-search'), destination: document.getElementById('calendar-destination-search')};
   const resultLists = {origin: document.getElementById('calendar-origin-results'), destination: document.getElementById('calendar-destination-results')};
   const locations = {origin: document.getElementById('calendar-origin-location'), destination: document.getElementById('calendar-destination-location')};
@@ -20,6 +22,11 @@
   if (![originName, originSource, originLat, originLng, destinationName, destinationSource, destinationLat, destinationLng, pointInputs.origin, pointInputs.destination, resultLists.origin, resultLists.destination, locations.origin, locations.destination].every(Boolean)) return;
   if (!window.L || typeof L.map !== 'function') { showMapError('โหลดเครื่องมือแผนที่ไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่'); return; }
 
+const defaultStartPoint = {
+    lat: Number(form.dataset.calendarDefaultOriginLat),
+    lng: Number(form.dataset.calendarDefaultOriginLng),
+    label: String(form.dataset.calendarDefaultOriginName || '')
+  };
   const startPoint = {lat: Number(originLat.value), lng: Number(originLng.value), label: String(originName.value)};
   let map, origin = null, destination = null, originMarker = null, destinationMarker = null;
   let lastGeocodeRequest = 0, suppressClickUntil = 0;
@@ -44,7 +51,7 @@
       if (revision !== routeRevision) return;
       const controller = new AbortController(); routeController = controller;
       const timeout = window.setTimeout(() => controller.abort(), 12000);
-      const url = new URL('/bookings/calendar/route-geometry', window.location.origin);
+      const url = new URL(appUrl('/bookings/calendar/route-geometry'), window.location.origin);
       for (const [key, value] of Object.entries({origin_lat: from.lat, origin_lng: from.lng, destination_lat: to.lat, destination_lng: to.lng})) url.searchParams.set(key, String(value));
       status.textContent = 'กำลังแสดงเส้นทางตามถนน…';
       try {
@@ -81,6 +88,9 @@
     if (kind === 'origin') origin = point; else destination = point;
     const fields = hidden(kind); fields.name.value = point.label; fields.source.value = source; fields.lat.value = lat.toFixed(6); fields.lng.value = lng.toFixed(6);
     const input = pointInputs[kind]; input.value = point.label;
+    if (kind === 'destination' && a4Destination instanceof HTMLInputElement && a4Destination.dataset.userEdited !== 'true') {
+      a4Destination.value = point.label || coordinates(point);
+    }
     const previous = kind === 'origin' ? originMarker : destinationMarker;
     const markerOptions = {title: `${kind === 'origin' ? 'ต้นทาง' : 'ปลายทาง'}: ${point.markerLabel}`, alt: kind === 'origin' ? 'หมุดต้นทาง' : 'หมุดปลายทาง', icon: icon(kind)};
     if (previous) {
@@ -185,6 +195,9 @@
       minZoom: 3, maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
     }).addTo(map);
     setPoint('origin', {lat: startPoint.lat, lng: startPoint.lng}, startPoint.label, false, 'preset');
+    if(destinationLat.value && destinationLng.value && ['map','search'].includes(destinationSource.value)) {
+      setPoint('destination',{lat:Number(destinationLat.value),lng:Number(destinationLng.value)},destinationName.value,false,destinationSource.value);
+    }
     let touchStart = null, holdTimer = null, held = false;
     const cancelHold = () => { window.clearTimeout(holdTimer); holdTimer = null; };
     mapNode.addEventListener('pointerdown', event => {
@@ -224,12 +237,73 @@
     window.setTimeout(invalidateMapSize, 0);
   } catch (_) { showMapError('เปิดแผนที่ไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่'); }
 
+  form.addEventListener('calendar:reset', () => {
+    if (!map) return;
+    cancelSearch('origin');
+    cancelSearch('destination');
+    clearPoint('origin');
+    clearPoint('destination');
+    pointInputs.origin.value = defaultStartPoint.label;
+    pointInputs.destination.value = '';
+    setPoint('origin', {lat: defaultStartPoint.lat, lng: defaultStartPoint.lng}, defaultStartPoint.label, false, 'preset');
+    map.setView([defaultStartPoint.lat, defaultStartPoint.lng], 14);
+    mapNode.classList.remove('border-red-500', 'ring-2', 'ring-red-200');
+  });
   form.addEventListener('submit', event => {
     if (!originLat.value || !originLng.value || !destinationLat.value || !destinationLng.value) {
       event.preventDefault();
       if (error) { error.textContent = 'กรุณาเลือกรถ วันเวลา ต้นทาง และปลายทางให้ครบถ้วน'; error.hidden = false; error.classList.remove('hidden'); }
       for (const kind of ['origin', 'destination']) if (!hidden(kind).lat.value || !hidden(kind).lng.value) pointInputs[kind].classList.add('border-red-500', 'ring-2', 'ring-red-200');
       mapNode.classList.add('border-red-500', 'ring-2', 'ring-red-200'); status.scrollIntoView({block: 'nearest'});
+    }
+  });
+  a4Destination?.addEventListener('input', () => { a4Destination.dataset.userEdited = 'true'; });
+  const optionalToggle=form.querySelector('[data-additional-toggle]');
+  const optionalFields=form.querySelector('[data-additional-fields]');
+  const expenseFields=[...form.querySelectorAll('[data-expense-details]')];
+  const refreshDetails=()=>{
+    const expense=form.querySelector('[name="expense_source"]:checked')?.value || '';
+    for(const label of expenseFields){
+      const active=label.dataset.expenseDetails.split(' ').includes(expense);
+      label.classList.toggle('text-slate-500',!active);
+      label.hidden=!active;
+      const detailInput=label.querySelector('input');
+      detailInput.disabled=!active;
+      detailInput.required=active && label.dataset.expenseDetails==='project_budget';
+    }
+    if(optionalFields instanceof HTMLFieldSetElement && optionalToggle instanceof HTMLInputElement){
+      optionalFields.disabled=!optionalToggle.checked;
+      optionalFields.classList.toggle('opacity-60',!optionalToggle.checked);
+      optionalFields.classList.toggle('bg-slate-50',!optionalToggle.checked);
+    }
+  };
+  form.addEventListener('change',refreshDetails);refreshDetails();
+  form.addEventListener('submit',async event=>{
+    if(event.defaultPrevented)return;
+    const count=form.elements.namedItem('passenger_count');
+    if(count && Number(count.value)>Number(form.dataset.vehicleCapacity)){
+      event.preventDefault();count.setCustomValidity('จำนวนคนนั่งเกินความจุรถ');count.reportValidity();return;
+    }
+    if(count)count.setCustomValidity('');
+    if(!form.reportValidity()){event.preventDefault();return;}
+    event.preventDefault();
+    const button=form.querySelector('[data-booking-submit]');
+    if(button)button.disabled=true;
+    const returnUrl = new URL(window.location.href);
+    returnUrl.searchParams.set('restore_form', '1');
+    window.history.replaceState(window.history.state, '', returnUrl);
+    try{
+      const response=await fetch(form.action,{method:'POST',body:new FormData(form),credentials:'same-origin',headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+      const result=await response.json();
+      if(!response.ok || result.status!=='ready' || typeof result.next!=='string')throw new Error(result.message||'ยังเปิดเอกสารไม่ได้');
+      const target=new URL(result.next,window.location.href);
+      const expectedPath=new URL(window.appUrl('/form-preview'),window.location.href).pathname;
+      if(target.origin!==window.location.origin || target.pathname!==expectedPath || target.search!=='?calendar=1' || target.hash!=='')throw new Error('เส้นทางเปิดเอกสารไม่ถูกต้อง');
+      window.location.assign(target.href);
+    }catch(failure){
+      if(error){error.textContent=failure.message||'ยังเปิดเอกสารไม่ได้';error.hidden=false;}
+      if(window.Swal)await window.Swal.fire({icon:'error',title:'ยังเปิดเอกสารไม่ได้',text:failure.message||'กรุณาลองใหม่'});
+      if(button)button.disabled=false;
     }
   });
 })();

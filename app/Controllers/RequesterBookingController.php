@@ -42,6 +42,10 @@ final class RequesterBookingController
     public function travelEstimate(AuthenticatedPrincipal $actor): void
     {
         if (!(new AuthorizationPolicy())->allows($actor->roles,'travel_estimate.view')) throw new AuthorizationException();
+        if (!\App\Core\TravelEstimateFeature::enabled()) {
+            View::renderWithWorkspaceLayout('booking/travel-estimate-disabled',self::layout($actor,'แผนที่และคำนวณค่าเดินทาง'));
+            return;
+        }
         $requests=[];$selectedRequest=null;$selectedVehicle=null;$error=null;$routeData=null;
         try {
             $service=$this->travelEstimateRequests ?? BookingRuntimeFeature::officerService();
@@ -259,7 +263,7 @@ final class RequesterBookingController
         $row=$drafts->detail($actor,$id);
         if ($this->runtimeReadsEnabled && $this->drafts === null && $row['workflow_status'] !== 'draft'
             && !$policy->allows($actor->roles, 'booking.view_all')) {
-            header('Location: /my/booking-requests/detail?id=' . $id, true, 303);
+            header('Location: '.app_url('/my/booking-requests/detail?id=') . $id, true, 303);
             return;
         }
         View::renderWithWorkspaceLayout('booking/detail',self::layout($actor,'รายละเอียดคำขอ')+['booking'=>$row,'backPath'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.view_own') ? '/bookings' : '/bookings/admin']);
@@ -287,11 +291,11 @@ final class RequesterBookingController
         $row=$drafts->detail($actor,$id);
         if ($this->runtimeReadsEnabled && $this->drafts === null && $row['workflow_status'] !== 'draft') {
             if ($policy->allows($actor->roles, 'booking.officer_queue.view')) {
-                header('Location: /officer/booking-requests/detail?id=' . $id, true, 303);
+                header('Location: '.app_url('/officer/booking-requests/detail?id=') . $id, true, 303);
                 return;
             }
             if (!$policy->allows($actor->roles, 'booking.view_all')) {
-                header('Location: /my/booking-requests/detail?id=' . $id, true, 303);
+                header('Location: '.app_url('/my/booking-requests/detail?id=') . $id, true, 303);
                 return;
             }
         }
@@ -330,6 +334,6 @@ final class RequesterBookingController
     }
     private static function layout(AuthenticatedPrincipal $actor,string $title): array
     {
-        return ['pageTitle'=>$title,'activeNav'=>'booking','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles];
+        return ['pageTitle'=>$title,'activeNav'=>'booking','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName];
     }
 }

@@ -18,8 +18,8 @@ final class BookingOfficerReadGrantPlan
         $cols=static fn(array $items):string=>implode(', ',array_map(static fn(string $v):string=>'`'.$v.'`',$items));
         $q=chr(96);
         return [
-            "GRANT SELECT (".$cols(self::rules($snapshotEnabled)['tables']['booking_requests']['SELECT']).") ON `up_van_booking_test`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'",
-            "GRANT SELECT (`id`, `registration_number`, `registration_province`, `label`) ON `up_van_booking_test`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'",
+            "GRANT SELECT (".$cols(self::rules($snapshotEnabled)['tables']['booking_requests']['SELECT']).(") ON `".RuntimeDatabase::name()."`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'"),
+            ("GRANT SELECT (`id`, `registration_number`, `registration_province`, `label`) ON `".RuntimeDatabase::name()."`.`vehicles` TO 'up_van_auth_test'@'127.0.0.1'"),
         ];
     }
 }

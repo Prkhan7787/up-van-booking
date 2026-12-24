@@ -1,13 +1,37 @@
+window.appUrl = window.appUrl || ((p) => ((document.querySelector('meta[name="app-base"]') || {}).content || '') + p);
 'use strict';
 // Shared A4 controls for preview, printing and authorized workflow actions.
 const paper = document.getElementById('document');
 const warning = document.getElementById('print-warning');
 const sampleReadOnly = document.body.dataset.formState === 'sample-readonly';
-const textMeasureCanvas = document.createElement('canvas');
-const textMeasureContext = textMeasureCanvas.getContext('2d');
+const textMeasureProbe = document.createElement('span');
+Object.assign(textMeasureProbe.style, {
+  position: 'fixed',
+  left: '-100000px',
+  top: '0',
+  display: 'inline-block',
+  width: 'max-content',
+  maxWidth: 'none',
+  padding: '0',
+  border: '0',
+  margin: '0',
+  whiteSpace: 'pre',
+  visibility: 'hidden',
+  pointerEvents: 'none'
+});
+textMeasureProbe.setAttribute('aria-hidden', 'true');
+document.body.append(textMeasureProbe);
 let fontMeasurementReady = !document.fonts;
 const decisionRadios = [...paper.querySelectorAll('input[name="approval_outcome"]')].filter(input => !input.disabled);
 const rejectionReason = paper.querySelector('[data-approval-reason]');
+const a4TextFields = new Set(paper.querySelectorAll('.field input[type="text"], .field textarea'));
+const lastAcceptedFieldState = new WeakMap();
+const replacementOverflowLimit = new WeakMap();
+const replacementOverflowResetTimer = new WeakMap();
+const printWarningText = warning?.textContent ?? '';
+let fieldLimitNoticeTimer = null;
+const fieldLimitNoticeText = 'ช่องนี้เต็มแล้วที่ขนาดตัวอักษรต่ำสุด 10 pt กรุณาลบบางส่วนก่อนพิมพ์หรือวางข้อความเพิ่ม';
+let rejectionReasonOverflow = false;
 
 if (document.body.dataset.officerDriverEdit === 'true') {
   const driverField = paper.querySelector('[data-officer-driver-field]');
@@ -90,7 +114,7 @@ if (document.body.dataset.officerDriverEdit === 'true') {
 
         (async () => {
           try {
-            const response = await fetch('/officer/booking-requests/update', {
+            const response = await fetch(appUrl('/officer/booking-requests/update'), {
               method: 'POST',
               body: new FormData(driverIdInput.form),
               credentials: 'same-origin',
@@ -159,39 +183,458 @@ if (sampleReadOnly) {
   ['beforeinput', 'paste', 'cut', 'drop'].forEach(type => paper.addEventListener(type, event => event.preventDefault(), true));
 }
 
-function fitTextField(input) {
-  if (!input || !textMeasureContext) return;
-  const style = getComputedStyle(input);
-  // Never fit against a hidden input. Print CSS removes its layout box; the size
-  // measured while visible is retained for the matching print mirror.
-  const renderedWidth = input.clientWidth;
-  if (renderedWidth <= 0) return false;
-  const available = Math.max(0, renderedWidth - parseFloat(style.paddingLeft || '0') - parseFloat(style.paddingRight || '0') - 2);
-  const maxPt = 15; // Match the surrounding A4 body text; shrink only overflowing fields.
-  const minPt = 9.375; // 12.5 CSS px at 96 dpi.
-  let sizePt = maxPt;
-  while (sizePt > minPt) {
-    textMeasureContext.font = style.fontStyle + ' ' + style.fontWeight + ' ' + sizePt + 'pt ' + style.fontFamily;
-    const widestLine = (input.value || ' ').split(/\r?\n/).reduce((widest, line) => Math.max(widest, textMeasureContext.measureText(line || ' ').width), 0);
-    if (widestLine <= available) break;
-    sizePt = Math.max(minPt, sizePt - 0.25);
-  }
-  textMeasureContext.font = style.fontStyle + ' ' + style.fontWeight + ' ' + sizePt + 'pt ' + style.fontFamily;
-  const widestLine = (input.value || ' ').split(/\r?\n/).reduce((widest, line) => Math.max(widest, textMeasureContext.measureText(line || ' ').width), 0);
-  input.style.fontSize = sizePt + 'pt';
-  return widestLine > available + 2;
+function measurableFieldWidth(input) {
+  const printValue = input?.nextElementSibling?.classList.contains('print-value') ? input.nextElementSibling : null;
+  return input?.clientWidth || printValue?.clientWidth || 0;
 }
 
+function measureTextField(input, value, sizePt) {
+  if (!input) return {width: Number.POSITIVE_INFINITY, available: 0, lines: Number.POSITIVE_INFINITY};
+  const lines = String(value ?? '').split(/\r?\n/);
+  const style = getComputedStyle(input);
+  const renderedWidth = measurableFieldWidth(input);
+  if (renderedWidth <= 0) return {width: 0, available: Number.POSITIVE_INFINITY, lines: lines.length};
+  const available = Math.max(0, renderedWidth - parseFloat(style.paddingLeft || '0') - parseFloat(style.paddingRight || '0') - 1);
+  Object.assign(textMeasureProbe.style, {
+    fontFamily: style.fontFamily,
+    fontSize: sizePt + 'pt',
+    fontWeight: style.fontWeight,
+    fontStyle: style.fontStyle,
+    fontVariant: style.fontVariant,
+    fontStretch: style.fontStretch,
+    letterSpacing: style.letterSpacing,
+    wordSpacing: style.wordSpacing,
+    textTransform: style.textTransform,
+    direction: style.direction,
+    fontKerning: style.fontKerning,
+    fontFeatureSettings: style.fontFeatureSettings,
+    fontVariationSettings: style.fontVariationSettings
+  });
+  const width = lines.reduce((widest, line) => {
+    textMeasureProbe.textContent = line || ' ';
+    return Math.max(widest, textMeasureProbe.getBoundingClientRect().width);
+  }, 0);
+  return {width, available, lines: lines.length};
+}
+
+function fieldOverflowAtSize(input, value, sizePt) {
+  const measured = measureTextField(input, value, sizePt);
+  const lineOverflow = Math.max(0, measured.lines - 1) * Math.max(1, measured.available);
+  return Math.max(0, measured.width - measured.available) + lineOverflow;
+}
+
+function textFitsAtSize(input, value, sizePt) {
+  const measured = measureTextField(input, value, sizePt);
+  return measured.lines === 1 && measured.width <= measured.available + 0.25;
+}
+
+function findBestFontSize(measureAtSize) {
+  let minimumResult = null;
+  for (let quarterPoints = 60; quarterPoints >= 40; quarterPoints -= 1) {
+    const sizePt = quarterPoints / 4;
+    const result = measureAtSize(sizePt);
+    if (!result) return null;
+    if (result.fits) return {sizePt, fits: true, result};
+    minimumResult = {sizePt, fits: false, result};
+  }
+  return minimumResult;
+}
+function fieldTextLength(value) {
+  const text = String(value ?? '');
+  if (typeof Intl.Segmenter === 'function') {
+    return Array.from(new Intl.Segmenter('th', {granularity: 'grapheme'}).segment(text)).length;
+  }
+  return Array.from(text).length;
+}
+
+// Affiliation text uses one editable source value and the two existing print fields.
+// The hidden continuation value is retained and included when measuring the pair.
+const wrappingFieldIds = new Set(['requester_affiliation', 'requester_affiliation_continued', 'rejection_reason', 'rejection_reason_continued']);
+let affiliationSplitCache = null;
+
+function normalizeAffiliationText(value) {
+  return String(value ?? '').replace(/[\r\n\u2028\u2029\t]+/g, ' ');
+}
+
+function affiliationSourceText(firstValue, continuedValue = '') {
+  const first = normalizeAffiliationText(firstValue);
+  const continued = normalizeAffiliationText(continuedValue);
+  return [first, continued].filter(Boolean).join(' ');
+}
+
+function splitAffiliationText(input, continuedInput, value, sizePt) {
+  const text = normalizeAffiliationText(value);
+  if (!input || measurableFieldWidth(input) <= 0 || (continuedInput && measurableFieldWidth(continuedInput) <= 0)) return null;
+  const findFittingPrefix = (parts, targetInput) => {
+    let low = 0;
+    let high = parts.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (textFitsAtSize(targetInput, parts.slice(0, mid).join(''), sizePt)) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+  const makeSplit = (parts, splitIndex) => {
+    const candidate = {
+      source: text,
+      first: parts.slice(0, splitIndex).join(''),
+      rest: parts.slice(splitIndex).join('').trimStart(),
+      sizePt
+    };
+    const restTarget = continuedInput || input;
+    candidate.overflow = fieldOverflowAtSize(input, candidate.first, sizePt)
+      + fieldOverflowAtSize(restTarget, candidate.rest, sizePt);
+    return candidate;
+  };
+
+  let wordCandidate = null;
+  if (typeof Intl.Segmenter === 'function') {
+    const wordParts = Array.from(new Intl.Segmenter('th', {granularity: 'word'}).segment(text), part => part.segment);
+    const wordSplitIndex = findFittingPrefix(wordParts, input);
+    if (wordSplitIndex > 0 || text.length === 0) {
+      wordCandidate = makeSplit(wordParts, wordSplitIndex);
+      if (wordCandidate.overflow <= 0.25) {
+        affiliationSplitCache = wordCandidate;
+        return wordCandidate;
+      }
+    }
+  }
+
+  const graphemeParts = typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter('th', {granularity: 'grapheme'}).segment(text), part => part.segment)
+    : Array.from(text);
+  const graphemeCandidate = makeSplit(graphemeParts, findFittingPrefix(graphemeParts, input));
+  const split = wordCandidate && wordCandidate.overflow < graphemeCandidate.overflow
+    ? wordCandidate
+    : graphemeCandidate;
+  affiliationSplitCache = split;
+  return split;
+}
+function affiliationLayoutAtSize(input, continuedInput, source, sizePt) {
+  const split = splitAffiliationText(input, continuedInput, source, sizePt);
+  if (!split) return null;
+  return {...split, fits: split.overflow <= 0.25};
+}
+function fitAffiliationLayout(input, continuedInput, source) {
+  const fit = findBestFontSize(sizePt => affiliationLayoutAtSize(input, continuedInput, source, sizePt));
+  return fit ? {...fit.result, sizePt: fit.sizePt, fits: fit.fits} : null;
+}
+function clearReplacementOverflowLimit(input) {
+  const timer = replacementOverflowResetTimer.get(input);
+  if (timer) window.clearTimeout(timer);
+  replacementOverflowResetTimer.delete(input);
+  replacementOverflowLimit.delete(input);
+}
+
+function refreshReplacementOverflowLimit(input) {
+  if (!replacementOverflowLimit.has(input)) return;
+  const timer = replacementOverflowResetTimer.get(input);
+  if (timer) window.clearTimeout(timer);
+  replacementOverflowResetTimer.set(input, window.setTimeout(() => {
+    replacementOverflowResetTimer.delete(input);
+    replacementOverflowLimit.delete(input);
+  }, 2500));
+}
+
+function fitTextField(input) {
+  if (!input) return false;
+  if (wrappingFieldIds.has(input.id)) {
+    input.style.fontSize = '15pt';
+    if (input.nextElementSibling?.classList.contains('print-value')) input.nextElementSibling.style.fontSize = '15pt';
+    return false;
+  }
+  // All A4 fields use the same measured 15–10 pt shrink range.
+  const fit = findBestFontSize(sizePt => ({fits: textFitsAtSize(input, input.value, sizePt)}));
+  const sizePt = fit?.sizePt ?? 10;
+  input.style.fontSize = sizePt + 'pt';
+  const printValue = input.nextElementSibling;
+  if (printValue?.classList.contains('print-value')) {
+    printValue.textContent = input.value;
+    printValue.style.fontSize = sizePt + 'pt';
+  }
+  return !fit?.fits;
+}
+function rememberAcceptedFieldState(input) {
+  lastAcceptedFieldState.set(input, {
+    value: input.value,
+    start: input.selectionStart ?? input.value.length,
+    end: input.selectionEnd ?? input.value.length,
+    direction: input.selectionDirection ?? 'none'
+  });
+}
+
+function restoreAcceptedFieldState(input) {
+  const previous = lastAcceptedFieldState.get(input);
+  if (!previous) return;
+  input.value = previous.value;
+  const start = Math.min(previous.start, input.value.length);
+  const end = Math.min(previous.end, input.value.length);
+  input.setSelectionRange(start, end, previous.direction);
+  fitTextField(input);
+}
+
+function showFieldLimitNotice() {
+  if (!warning) return;
+  warning.textContent = fieldLimitNoticeText;
+  warning.hidden = false;
+  window.clearTimeout(fieldLimitNoticeTimer);
+  fieldLimitNoticeTimer = window.setTimeout(() => {
+    warning.textContent = printWarningText;
+    syncPrintValues();
+  }, 2600);
+}
+
+function proposedFieldValue(input, insertedText) {
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? start;
+  const insertion = normalizeFieldInsertion(insertedText);
+  return input.value.slice(0, start) + insertion + input.value.slice(end);
+}
+
+function normalizeFieldInsertion(value) {
+  return String(value).replace(/[\r\n\u2028\u2029\t]+/g, ' ');
+}
+
+function blockAffiliationInputIfWouldOverflow(event, input, insertedText) {
+  const firstInput = document.getElementById('requester_affiliation');
+  const continuedInput = document.getElementById('requester_affiliation_continued');
+  if (!firstInput || input !== firstInput) return false;
+  const currentSource = affiliationSourceText(firstInput.value, continuedInput?.value);
+  const candidateValue = proposedFieldValue(input, insertedText);
+  const candidateSource = affiliationSourceText(candidateValue, continuedInput?.value);
+  const currentLayout = affiliationLayoutAtSize(firstInput, continuedInput, currentSource, 10);
+  const candidateLayout = affiliationLayoutAtSize(firstInput, continuedInput, candidateSource, 10);
+  if (!candidateLayout || candidateLayout.fits) return false;
+  if (currentLayout && !currentLayout.fits && candidateLayout.overflow <= currentLayout.overflow + 0.25) return false;
+  if (event.cancelable) event.preventDefault();
+  syncPrintValues();
+  return true;
+}
+
+function rejectionReasonLayoutAtSize(input, continuedInput, source, sizePt) {
+  const previousSplit = affiliationSplitCache;
+  try {
+    return affiliationLayoutAtSize(input, continuedInput, source, sizePt);
+  } finally {
+    affiliationSplitCache = previousSplit;
+  }
+}
+function fitRejectionReasonLayout(input, continuedInput, source) {
+  const fit = findBestFontSize(sizePt => rejectionReasonLayoutAtSize(input, continuedInput, source, sizePt));
+  return fit ? {...fit.result, sizePt: fit.sizePt, fits: fit.fits} : null;
+}
+function serializeRejectionReasonPayload(payload) {
+  const firstInput = document.getElementById('rejection_reason');
+  const continuedInput = document.getElementById('rejection_reason_continued');
+  if (!firstInput || !continuedInput) return false;
+  const source = affiliationSourceText(firstInput.value, continuedInput.value);
+  const layout = fitRejectionReasonLayout(firstInput, continuedInput, source);
+  if (!layout || !layout.fits) return false;
+  payload.set('rejection_reason', layout.first);
+  payload.set('rejection_reason_continued', layout.rest);
+  return true;
+}
+function blockRejectionReasonInputIfWouldOverflow(event, input, insertedText) {
+  const firstInput = document.getElementById('rejection_reason');
+  const continuedInput = document.getElementById('rejection_reason_continued');
+  if (!firstInput || input !== firstInput) return false;
+  const currentSource = affiliationSourceText(firstInput.value, continuedInput?.value);
+  const candidateValue = proposedFieldValue(input, insertedText);
+  const candidateSource = affiliationSourceText(candidateValue, continuedInput?.value);
+  const currentLayout = rejectionReasonLayoutAtSize(firstInput, continuedInput, currentSource, 10);
+  const candidateLayout = rejectionReasonLayoutAtSize(firstInput, continuedInput, candidateSource, 10);
+  if (!candidateLayout || candidateLayout.fits) return false;
+  if (currentLayout && !currentLayout.fits && candidateLayout.overflow <= currentLayout.overflow + 0.25) return false;
+  if (event.cancelable) event.preventDefault();
+  syncPrintValues();
+  showFieldLimitNotice();
+  return true;
+}
+function blockIfFieldWouldOverflow(event, input, insertedText) {
+  if (input.id === 'rejection_reason') return blockRejectionReasonInputIfWouldOverflow(event, input, insertedText);
+  if (input.id === 'requester_affiliation') return blockAffiliationInputIfWouldOverflow(event, input, insertedText);
+  if (wrappingFieldIds.has(input.id)) return false;
+  const selectionStart = input.selectionStart ?? input.value.length;
+  const selectionEnd = input.selectionEnd ?? selectionStart;
+  const currentOverflow = fieldOverflowAtSize(input, input.value, 10);
+  if (selectionEnd > selectionStart) {
+    clearReplacementOverflowLimit(input);
+    replacementOverflowLimit.set(input, currentOverflow);
+  }
+
+  const candidate = proposedFieldValue(input, insertedText);
+  if (textFitsAtSize(input, candidate, 10)) return false;
+
+  const candidateOverflow = fieldOverflowAtSize(input, candidate, 10);
+  const replacementIsShorter = fieldTextLength(candidate) < fieldTextLength(input.value);
+  const allowedOverflow = replacementOverflowLimit.get(input) ?? currentOverflow;
+  // Keep the original overrun budget while a selected value is replaced in
+  // successive keystrokes. This lets a shorter replacement remain overfull
+  // without allowing the edit to make the original overrun worse.
+  if (replacementIsShorter || candidateOverflow <= allowedOverflow + 0.25) return false;
+
+  if (event.cancelable) event.preventDefault();
+  fitTextField(input);
+  syncPrintValues();
+  showFieldLimitNotice();
+  return true;
+}
+function handleFieldBeforeInput(event) {
+  const input = event.target;
+  if (!a4TextFields.has(input) || input.readOnly || input.disabled) return;
+  if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph') {
+    if (event.cancelable) event.preventDefault();
+    return;
+  }
+  if (!event.inputType?.startsWith('insert')) return;
+  if (event.isComposing || event.inputType === 'insertCompositionText') {
+    const selectionStart = input.selectionStart ?? input.value.length;
+    const selectionEnd = input.selectionEnd ?? selectionStart;
+    if (selectionEnd > selectionStart) {
+      clearReplacementOverflowLimit(input);
+      replacementOverflowLimit.set(input, fieldOverflowAtSize(input, input.value, 10));
+    }
+    return;
+  }
+  const insertedText = event.data ?? event.dataTransfer?.getData('text/plain');
+  if (typeof insertedText === 'string') blockIfFieldWouldOverflow(event, input, insertedText);
+}
+
+function handleFieldPaste(event) {
+  const input = event.target;
+  if (!a4TextFields.has(input) || input.readOnly || input.disabled || !event.clipboardData) return;
+  const insertedText = event.clipboardData.getData('text/plain');
+  if (typeof insertedText !== 'string') return;
+  event.preventDefault();
+  const blocked = blockIfFieldWouldOverflow(event, input, insertedText);
+  if (blocked) return;
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? start;
+  input.setRangeText(normalizeFieldInsertion(insertedText), start, end, 'end');
+  input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertFromPaste', data: insertedText}));
+}
+
+function handleFieldInput(event) {
+  const input = event.target;
+  if (!a4TextFields.has(input)) return;
+  if (input.id === 'requester_affiliation') {
+    const continuedInput = document.getElementById('requester_affiliation_continued');
+    if (event.isComposing) {
+      refreshReplacementOverflowLimit(input);
+      syncPrintValues();
+      return;
+    }
+    const previous = lastAcceptedFieldState.get(input);
+    const previousValue = previous?.value ?? '';
+    const previousSource = affiliationSourceText(previousValue, continuedInput?.value);
+    const currentSource = affiliationSourceText(input.value, continuedInput?.value);
+    const previousLayout = affiliationLayoutAtSize(input, continuedInput, previousSource, 10);
+    const currentLayout = affiliationLayoutAtSize(input, continuedInput, currentSource, 10);
+    const isDeletion = event.inputType?.startsWith('delete') === true;
+    const isShorterReplacement = fieldTextLength(input.value) < fieldTextLength(previousValue);
+    const isProgrammaticValue = event.isTrusted === false;
+    if (currentLayout && !currentLayout.fits && !isDeletion && !isShorterReplacement && !isProgrammaticValue
+      && (!previousLayout || previousLayout.fits || currentLayout.overflow > previousLayout.overflow + 0.25)) {
+      restoreAcceptedFieldState(input);
+      syncPrintValues();
+      return;
+    }
+    rememberAcceptedFieldState(input);
+    refreshReplacementOverflowLimit(input);
+    syncPrintValues();
+    return;
+  }
+
+  if (input.id === 'rejection_reason') {
+    const continuedInput = document.getElementById('rejection_reason_continued');
+    if (event.isComposing) {
+      refreshReplacementOverflowLimit(input);
+      syncPrintValues();
+      return;
+    }
+    const previous = lastAcceptedFieldState.get(input);
+    const previousValue = previous?.value ?? '';
+    const previousSource = affiliationSourceText(previousValue, continuedInput?.value);
+    const currentSource = affiliationSourceText(input.value, continuedInput?.value);
+    const previousLayout = rejectionReasonLayoutAtSize(input, continuedInput, previousSource, 10);
+    const currentLayout = rejectionReasonLayoutAtSize(input, continuedInput, currentSource, 10);
+    const isDeletion = event.inputType?.startsWith('delete') === true;
+    const isShorterReplacement = fieldTextLength(input.value) < fieldTextLength(previousValue);
+    const isProgrammaticValue = event.isTrusted === false;
+    if (currentLayout && !currentLayout.fits && !isDeletion && !isShorterReplacement && !isProgrammaticValue
+      && (!previousLayout || previousLayout.fits || currentLayout.overflow > previousLayout.overflow + 0.25)) {
+      restoreAcceptedFieldState(input);
+      syncPrintValues();
+      showFieldLimitNotice();
+      return;
+    }
+    rememberAcceptedFieldState(input);
+    refreshReplacementOverflowLimit(input);
+    syncPrintValues();
+    return;
+  }
+  const overflowsAtMinimum = fitTextField(input);
+  if (event.isComposing) {
+    refreshReplacementOverflowLimit(input);
+    return;
+  }
+  const previous = lastAcceptedFieldState.get(input);
+  const previousValue = previous?.value ?? '';
+  const previousOverflow = fieldOverflowAtSize(input, previousValue, 10);
+  const currentOverflow = fieldOverflowAtSize(input, input.value, 10);
+  const isDeletion = event.inputType?.startsWith('delete') === true;
+  const isShorterReplacement = fieldTextLength(input.value) < fieldTextLength(previousValue);
+  if (isDeletion || event.isTrusted === false) clearReplacementOverflowLimit(input);
+  // Scripted values include automatic map/location fills. Keep the full source
+  // text, then expose the existing overflow warning so the user can correct it.
+  const isProgrammaticValue = event.isTrusted === false;
+  const allowedOverflow = replacementOverflowLimit.get(input) ?? previousOverflow;
+  const doesNotWorsenOverflow = currentOverflow <= allowedOverflow + 0.25;
+  if (overflowsAtMinimum && !isDeletion && !isShorterReplacement && !isProgrammaticValue && !doesNotWorsenOverflow) {
+    restoreAcceptedFieldState(input);
+    showFieldLimitNotice();
+    syncPrintValues();
+    return;
+  }
+  rememberAcceptedFieldState(input);
+  refreshReplacementOverflowLimit(input);
+  syncPrintValues();
+}
+a4TextFields.forEach(input => {
+  rememberAcceptedFieldState(input);
+  input.addEventListener('beforeinput', handleFieldBeforeInput);
+  input.addEventListener('paste', handleFieldPaste);
+  input.addEventListener('input', handleFieldInput);
+  input.addEventListener('blur', () => clearReplacementOverflowLimit(input));
+  input.addEventListener('pointerdown', () => clearReplacementOverflowLimit(input));
+  input.addEventListener('keydown', event => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Tab', 'Escape'].includes(event.key)) {
+      clearReplacementOverflowLimit(input);
+    }
+  });
+  input.addEventListener('compositionend', () => requestAnimationFrame(() => handleFieldInput({target: input, isComposing: false})));
+});
+
 function syncApprovalReason() {
-  if (sampleReadOnly || !rejectionReason || rejectionReason.form?.matches('[data-workflow-action]')) return;
-  const rejected = decisionRadios.some(input => input.checked && input.value === 'rejected');
+  if (sampleReadOnly || !rejectionReason) return;
+  const outcome = decisionRadios.find(input => input.checked)?.value || '';
+  const rejected = outcome === 'rejected';
+  rejectionReason.disabled = !rejected || rejectionReason.readOnly;
   rejectionReason.required = rejected;
   rejectionReason.setAttribute('aria-required', String(rejected));
   if (!rejected) rejectionReason.setCustomValidity('');
-}
-
-function syncPrintValues() {
+  if (outcome === 'approved') {
+    const continuedInput = document.getElementById('rejection_reason_continued');
+    const changed = rejectionReason.value !== '' || (continuedInput && continuedInput.value !== '');
+    rejectionReason.value = '';
+    if (continuedInput) continuedInput.value = '';
+    if (changed) syncPrintValues();
+  }
+}function syncPrintValues() {
   let hasOverflow = false;
+  let affiliationOverflow = false;
+  rejectionReasonOverflow = false;
   const printMode = window.matchMedia?.('print').matches === true;
   if (!fontMeasurementReady && !printMode) {
     paper.querySelectorAll('.field input, .field textarea').forEach((input) => {
@@ -200,14 +643,14 @@ function syncPrintValues() {
       printValue.style.fontSize = input.style.fontSize || '15pt';
     });
     warning.hidden = true;
-    return;
+    return false;
   }
   paper.querySelectorAll('.field input, .field textarea').forEach((input) => {
     const textOverflowsWidth = printMode ? input.classList.contains('overflowing') : fitTextField(input);
     const printValue = input.nextElementSibling;
     printValue.textContent = input.value;
     printValue.style.fontSize = input.style.fontSize || '15pt';
-    const overflowing = printMode
+    const overflowing = wrappingFieldIds.has(input.id) ? false : printMode
       ? input.classList.contains('overflowing')
       // Every editable A4 field is a single visual line (the destination textarea
       // explicitly uses wrap="off"). scrollHeight includes the font line box and
@@ -216,15 +659,74 @@ function syncPrintValues() {
     input.classList.toggle('overflowing', overflowing);
     hasOverflow ||= overflowing;
   });
+  const affiliationFirst = document.getElementById('requester_affiliation');
+  const affiliationRest = document.getElementById('requester_affiliation_continued');
+  if (affiliationFirst?.nextElementSibling && affiliationRest?.nextElementSibling) {
+    const source = affiliationSourceText(affiliationFirst.value, affiliationRest.value);
+    const layout = fitAffiliationLayout(affiliationFirst, affiliationRest, source);
+    if (layout) {
+      const sharedSize = layout.sizePt + 'pt';
+      affiliationFirst.style.fontSize = sharedSize;
+      affiliationRest.style.fontSize = sharedSize;
+      affiliationFirst.nextElementSibling.textContent = layout.first;
+      affiliationRest.nextElementSibling.textContent = layout.rest;
+      affiliationFirst.nextElementSibling.style.fontSize = sharedSize;
+      affiliationRest.nextElementSibling.style.fontSize = sharedSize;
+      // Keep any legacy over-limit value out of neighboring A4 content and block print below.
+      affiliationFirst.classList.remove('overflowing');
+      affiliationRest.classList.remove('overflowing');
+      affiliationOverflow = !layout.fits;
+    } else {
+      const cached = affiliationSplitCache?.source === source ? affiliationSplitCache : null;
+      affiliationFirst.nextElementSibling.textContent = cached?.first ?? affiliationFirst.value;
+      affiliationRest.nextElementSibling.textContent = [cached?.rest, affiliationRest.value].filter(Boolean).join(' ');
+      const fallbackSize = (cached?.sizePt ?? 15) + 'pt';
+      affiliationFirst.style.fontSize = fallbackSize;
+      affiliationRest.style.fontSize = fallbackSize;
+      affiliationFirst.nextElementSibling.style.fontSize = fallbackSize;
+      affiliationRest.nextElementSibling.style.fontSize = fallbackSize;
+    }
+  }
+  const rejectionFirst = document.getElementById('rejection_reason');
+  const rejectionRest = document.getElementById('rejection_reason_continued');
+  if (rejectionFirst?.nextElementSibling && rejectionRest?.nextElementSibling) {
+    const source = affiliationSourceText(rejectionFirst.value, rejectionRest.value);
+    const layout = fitRejectionReasonLayout(rejectionFirst, rejectionRest, source);
+    if (layout) {
+      const sharedSize = layout.sizePt + 'pt';
+      rejectionFirst.style.fontSize = sharedSize;
+      rejectionRest.style.fontSize = sharedSize;
+      rejectionFirst.nextElementSibling.textContent = layout.first;
+      rejectionRest.nextElementSibling.textContent = layout.rest;
+      rejectionFirst.nextElementSibling.style.fontSize = sharedSize;
+      rejectionRest.nextElementSibling.style.fontSize = sharedSize;
+      rejectionFirst.classList.remove('overflowing');
+      rejectionRest.classList.remove('overflowing');
+      rejectionReasonOverflow = !layout.fits;
+    } else {
+      rejectionFirst.nextElementSibling.textContent = rejectionFirst.value;
+      rejectionRest.nextElementSibling.textContent = rejectionRest.value;
+      rejectionFirst.style.fontSize = '15pt';
+      rejectionRest.style.fontSize = '15pt';
+      rejectionFirst.nextElementSibling.style.fontSize = '15pt';
+      rejectionRest.nextElementSibling.style.fontSize = '15pt';
+    }
+  }
   const destinationInput = paper.querySelector('[data-document-destination]');
   if (destinationInput && destinationInput.value.trim()) {
     const paperStyle = getComputedStyle(paper);
     const pageBottom = paper.getBoundingClientRect().top + parseFloat(paperStyle.minHeight || '1122.5') - parseFloat(paperStyle.paddingBottom || '0');
     hasOverflow ||= destinationInput.getBoundingClientRect().bottom > pageBottom + 1;
   }
-  warning.hidden = !hasOverflow;
+  const warningMessages = [];
+  if (hasOverflow) warningMessages.push(printWarningText);
+  warning.textContent = warningMessages.join(' ');
+  warning.hidden = warningMessages.length === 0;
+  return affiliationOverflow || rejectionReasonOverflow;
 }
-paper.addEventListener('input', syncPrintValues);
+paper.addEventListener('input', event => {
+  if (!a4TextFields.has(event.target)) syncPrintValues();
+});
 decisionRadios.forEach(input => input.addEventListener('change', syncApprovalReason));
 rejectionReason?.addEventListener('input', () => {
   if (rejectionReason.value.trim()) rejectionReason.setCustomValidity('');
@@ -241,7 +743,17 @@ document.getElementById('print-document').addEventListener('click', async () => 
   if (document.fonts?.ready) await document.fonts.ready;
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   fontMeasurementReady = true;
-  syncPrintValues();
+  if (syncPrintValues()) {
+    const isReasonOverflow = rejectionReasonOverflow;
+    const message = isReasonOverflow
+      ? 'เหตุผลไม่สามารถจัดรถให้ได้เกินพื้นที่สองบรรทัดแม้ลดถึง 10 pt จึงยังพิมพ์หรือส่งออก PDF ไม่ได้ กรุณาลดข้อความให้พอดี'
+      : 'ข้อความสังกัดเกินพื้นที่สองบรรทัดแม้ลดถึง 10 pt จึงยังพิมพ์หรือส่งออก PDF ไม่ได้ กรุณาลดข้อความให้พอดี';
+    const title = isReasonOverflow ? 'เหตุผลยาวเกินพื้นที่' : 'ข้อความสังกัดยาวเกินพื้นที่';
+    if (window.Swal?.fire) await window.Swal.fire({icon: 'warning', title, text: message});
+    else window.alert(message);
+    (isReasonOverflow ? rejectionReason : document.getElementById('requester_affiliation'))?.focus();
+    return;
+  }
   window.print();
 });
 syncApprovalReason();
@@ -405,7 +917,7 @@ if (submitForm && submitButton) {
           if (!hasVehicle) {
             const row = document.createElement('li');
             const link = document.createElement('a');
-            link.href = '/bookings/calendar';
+            link.href = appUrl('/bookings/calendar');
             link.textContent = 'เลือกรถและวันเวลาเดินทางจากหน้าปฏิทิน';
             row.append(link);
             list.append(row);
@@ -440,7 +952,7 @@ if (submitForm && submitButton) {
     if (!(link instanceof HTMLAnchorElement)) return;
     event.preventDefault();
     if (link.dataset.bookingFocus === 'vehicle_id') {
-      window.location.assign('/bookings/calendar');
+      window.location.assign(appUrl('/bookings/calendar'));
       return;
     }
     fieldElements(link.dataset.bookingFocus || '')[0]?.focus();
@@ -516,9 +1028,22 @@ if (submitForm && submitButton) {
     if (readyMessage) readyMessage.hidden = true;
     submitButton.setAttribute('aria-busy', 'true');
     try {
+      const body = new FormData(submitForm);
+      try {
+        if (submitForm.dataset.submissionEmailEnabled === 'true' && typeof html2pdf === 'function' && typeof syncPrintValues === 'function') {
+          await document.fonts.ready;
+          syncPrintValues();
+          const paper = document.getElementById('document')?.cloneNode(true);
+          if (paper) {
+            paper.classList.add('pdf-copy');
+            const pdf = await html2pdf().set({margin:0,jsPDF:{unit:'mm',format:'a4'},html2canvas:{scale:1.5,windowWidth:1100}}).from(paper).outputPdf('blob');
+            if (pdf instanceof Blob && pdf.size > 4 && pdf.size <= 8388608) body.append('notification_pdf',pdf,'booking-request.pdf');
+          }
+        }
+      } catch (_) { /* PDF notification is best-effort; it must not block a saved booking. */ }
       const response = await fetch(submitForm.action, {
         method: 'POST',
-        body: new FormData(submitForm),
+        body,
         credentials: 'same-origin',
         headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
       });
@@ -535,6 +1060,9 @@ if (submitForm && submitButton) {
         await window.Swal.fire({ icon: 'error', title: 'ยังส่งคำร้องไม่ได้', text: result.message || 'กรุณาตรวจข้อมูลและลองใหม่' });
         return;
       }
+      if (result.status !== 'submitted' || typeof result.request_number !== 'string' || !result.request_number) {
+        throw new Error('Booking confirmation missing');
+      }
       submitForm.dataset.submissionEnabled = 'false';
       const acknowledgement = await window.Swal.fire({
         icon: 'success',
@@ -545,7 +1073,7 @@ if (submitForm && submitButton) {
         allowEscapeKey: false,
         confirmButtonColor: '#4c1d95'
       });
-      if (acknowledgement.isConfirmed) window.location.assign('/my/booking-requests');
+      if (acknowledgement.isConfirmed) window.location.assign(appUrl('/my/booking-requests'));
     } catch (_) {
       if (submitForm.dataset.submissionEnabled === 'false') return;
       submitButton.disabled = false;
@@ -559,8 +1087,31 @@ if (submitForm && submitButton) {
 let activeWorkflowAction = false;
 for (const workflowForm of document.querySelectorAll('[data-workflow-action]')) {
   workflowForm.addEventListener('submit', (event) => event.preventDefault());
-  const buttons = [...workflowForm.querySelectorAll('[data-workflow-button]:not(:disabled)')];
+  const buttons = [...workflowForm.querySelectorAll('[data-workflow-button]')];
   const isForward = workflowForm.id === 'booking-forward';
+  const decisionButton = isForward ? buttons[0] : null;
+  const forwardEnabled = decisionButton?.dataset.forwardEnabled === 'true';
+  const dmsEnabled = decisionButton?.dataset.dmsEnabled === 'true';
+  const forwardNotice = isForward ? workflowForm.querySelector('[data-forward-error]') : null;
+  function refreshDecisionButton() {
+    if (!decisionButton) return;
+    const outcome = workflowForm.querySelector('[name="approval_outcome"]:checked')?.value || '';
+    decisionButton.textContent = outcome === 'approved'
+      ? decisionButton.dataset.approvedLabel
+      : outcome === 'rejected'
+        ? decisionButton.dataset.rejectedLabel
+        : 'เลือกผลการพิจารณา';
+    decisionButton.disabled = !forwardEnabled || !['approved', 'rejected'].includes(outcome) || (outcome === 'approved' && !dmsEnabled);
+    if (forwardNotice && outcome === 'approved' && !dmsEnabled) forwardNotice.textContent = forwardNotice.textContent || 'การส่งต่อ UP DMS ยังไม่พร้อม';
+    else if (forwardNotice) forwardNotice.textContent = '';
+
+  }
+  if (decisionButton) {
+    workflowForm.addEventListener('change', (event) => {
+      if (event.target?.name === 'approval_outcome') refreshDecisionButton();
+    });
+    refreshDecisionButton();
+  }
   const errorIcon = isForward ? {} : { icon: 'error' };
   const requiredFields = new Set((workflowForm.dataset.requiredFields || '').split(' '));
   const editableRequired = [...workflowForm.elements].filter(field =>
@@ -587,6 +1138,7 @@ for (const workflowForm of document.querySelectorAll('[data-workflow-action]')) 
       if (activeWorkflowAction || button.disabled || typeof window.Swal === 'undefined') return;
       activeWorkflowAction = true;
       let saved = false;
+      let postStarted = false;
       try {
         if (isForward && !button.hasAttribute("formaction")) {
           attempted = true;
@@ -610,8 +1162,19 @@ for (const workflowForm of document.querySelectorAll('[data-workflow-action]')) 
             workflowForm.querySelector('[data-approval-reason]')?.focus();
             return;
           }
+          if (outcome === 'rejected') {
+            if (document.fonts?.ready) await document.fonts.ready;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            fontMeasurementReady = true;
+            syncPrintValues();
+            if (!serializeRejectionReasonPayload(payload)) {
+              await window.Swal.fire({ icon: 'warning', title: 'เหตุผลยาวเกินพื้นที่', text: 'กรุณาลดข้อความให้พอดีกับสองบรรทัด แม้ลดถึง 10 pt แล้ว' });
+              workflowForm.querySelector('[data-approval-reason]')?.focus();
+              return;
+            }
+          }
         }
-        const publishing = button.hasAttribute('data-publish-decision');
+        const publishing = button.hasAttribute('data-publish-decision') || workflowForm.hasAttribute('data-officer-result');
         const outcome = payload.get('approval_outcome');
         if (publishing && !['approved', 'rejected'].includes(outcome)) {
           await window.Swal.fire({ icon: 'warning', title: 'กรุณาเลือกผลพิจารณาในส่วนที่ 3' });
@@ -625,11 +1188,28 @@ for (const workflowForm of document.querySelectorAll('[data-workflow-action]')) 
         });
         if (!confirmation.isConfirmed) return;
         buttons.forEach((control) => { control.disabled = true; });
-        const action = button.hasAttribute('formaction') ? button.formAction : workflowForm.action;
+        let action = button.hasAttribute('formaction') ? button.formAction : workflowForm.action;
+        if (workflowForm.hasAttribute('data-officer-result') && outcome === 'approved') {
+          if (typeof window.buildOfficerHandoffPdf !== 'function') throw new Error('PDF generator unavailable');
+          const pdf = await window.buildOfficerHandoffPdf();
+          payload.append('pdf', pdf, 'booking-request.pdf');
+          action = appUrl('/officer/booking-requests/dms');
+        }
+        postStarted = true;
         const response = await fetch(action, { method: 'POST', body: payload, credentials: 'same-origin', headers: { Accept: 'application/json' } });
         const result = await response.json().catch(() => ({}));
+        if (workflowForm.hasAttribute('data-officer-result') && outcome === 'approved' && response.ok && result.handoff_url) {
+          saved = true;
+          await window.Swal.fire({ icon: 'success', title: 'อนุมัติและมอบหมายงานแล้ว', text: 'กำลังเปิด UP DMS เพื่อดำเนินการต่อ ทั้งนี้ยังไม่มีการยืนยันว่า DMS รับเอกสารแล้ว', confirmButtonText: 'เปิด UP DMS', allowOutsideClick: false, allowEscapeKey: false });
+          window.location.assign(result.handoff_url);
+          return;
+        }
         if (!response.ok || result.status !== 'saved') {
-          await window.Swal.fire({ ...errorIcon, title: 'ยังทำรายการไม่ได้', text: result.message || 'กรุณาโหลดข้อมูลคำร้องใหม่ก่อนลองอีกครั้ง' });
+          const failure = await window.Swal.fire({ ...errorIcon, title: result.approval_saved ? 'อนุมัติแล้ว แต่ส่งต่อ DMS ยังไม่สำเร็จ' : 'ยังทำรายการไม่ได้', text: result.message || (result.approval_saved ? 'ส่งเอกสารต่อได้โดยระบบจะไม่อนุมัติหรือมอบหมายซ้ำ' : 'กรุณาโหลดข้อมูลคำร้องใหม่ก่อนลองอีกครั้ง'), showCancelButton: Boolean(result.retry_url), confirmButtonText: result.retry_url ? 'ลองส่ง DMS อีกครั้ง' : 'ตกลง', cancelButtonText: 'ภายหลัง' });
+          if (failure.isConfirmed && result.retry_url) {
+            saved = true;
+            window.location.assign(result.retry_url);
+          }
           return;
         }
         saved = true;
@@ -640,11 +1220,12 @@ for (const workflowForm of document.querySelectorAll('[data-workflow-action]')) 
         if (!button.dataset.draftSuccess && workflowForm.dataset.next) window.location.assign(workflowForm.dataset.next);
         else window.location.reload();
       } catch {
-        await window.Swal.fire({ ...errorIcon, title: 'ยังไม่ได้รับการยืนยัน', text: 'กรุณาตรวจสถานะคำร้องก่อนลองใหม่' });
+        await window.Swal.fire({ ...errorIcon, title: postStarted ? 'ยังไม่ได้รับการยืนยัน' : (isForward ? 'สร้าง PDF ไม่สำเร็จ' : 'ยังไม่ได้รับการยืนยัน'), text: postStarted ? 'กรุณาตรวจสถานะคำร้องก่อนลองใหม่' : (isForward ? 'ยังไม่ได้ส่งข้อมูลไปบันทึก ผลอนุมัติและการจัดงานยังไม่เกิดขึ้น' : 'กรุณาตรวจสอบและลองใหม่') });
       } finally {
         if (!saved) {
           activeWorkflowAction = false;
-          buttons.forEach((control) => { control.disabled = false; });
+          if (isForward) refreshDecisionButton();
+          else buttons.forEach((control) => { control.disabled = false; });
         }
       }
     });

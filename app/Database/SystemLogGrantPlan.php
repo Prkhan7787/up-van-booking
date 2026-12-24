@@ -18,6 +18,6 @@ final class SystemLogGrantPlan
     }
     public static function supplementalSql(): string
     {
-        return "GRANT SELECT (`id`, `user_id`, `action`, `entity_type`, `entity_id`, `metadata`, `created_at`) ON `up_van_booking_test`.`audit_logs` TO 'up_van_auth_test'@'127.0.0.1'";
+        return ("GRANT SELECT (`id`, `user_id`, `action`, `entity_type`, `entity_id`, `metadata`, `created_at`) ON `".RuntimeDatabase::name()."`.`audit_logs` TO 'up_van_auth_test'@'127.0.0.1'");
     }
 }

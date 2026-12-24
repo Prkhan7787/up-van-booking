@@ -22,6 +22,13 @@ final class FormPreviewController
     {
         $policy=new AuthorizationPolicy();
         if($actor===null || !$policy->allows($actor->roles,'form.preview.view'))throw new AuthorizationException();
+        $calendarTransfer=null;$transferQuery=$_GET;
+        if(isset($transferQuery['calendar']) && $transferQuery['calendar']==='1'){
+            $stored=$_SESSION['calendar_form_transfer'][$actor->userId]??null;
+            if(is_array($stored) && is_array($stored['query']??null) && is_array($stored['fields']??null)){
+                $calendarTransfer=$stored;$transferQuery=$stored['query'];
+            }
+        }
         $canEditPreview=$policy->allows($actor->roles,'form.preview.fields.edit');
         $formPermissions=[
             'requestFields'=>$canEditPreview,
@@ -31,12 +38,12 @@ final class FormPreviewController
             'previewNotice'=>'โหมดตัวอย่าง · การกรอกข้อมูลไม่บันทึกคำขอหรือการอนุมัติ',
         ];
         $examples = require dirname(__DIR__, 2) . '/resources/fixtures/form-preview.php';
-        $example = $_GET['example'] ?? 'blank';
+        $example = $transferQuery['example'] ?? 'blank';
         if (!is_string($example) || !isset($examples[$example])) $example = 'blank';
         $contextKeys=['vehicle_id','vehicle_label','vehicle_registration','driver_user_id','start','end','origin','destination','origin_source','destination_source','origin_lat','origin_lng','destination_lat','destination_lng','route_outbound_m','route_return_m','route_duration_ms','route_return_duration_ms'];
-        $hasTransfer=!isset($_GET['resume']) && array_intersect($contextKeys,array_keys($_GET))!==[];
+        $hasTransfer=!isset($transferQuery['resume']) && array_intersect($contextKeys,array_keys($transferQuery))!==[];
         if($hasTransfer)$formPermissions['previewNotice']='';
-        $hasCalculationTransfer=array_intersect(['route_outbound_m','route_return_m','route_duration_ms','route_return_duration_ms'],array_keys($_GET))!==[];
+        $hasCalculationTransfer=array_intersect(['route_outbound_m','route_return_m','route_duration_ms','route_return_duration_ms'],array_keys($transferQuery))!==[];
         if($hasCalculationTransfer && !$policy->allows($actor->roles,'travel_estimate.view'))throw new AuthorizationException();
         // The one user-facing sample action points to the completed fixture.
         $exampleReadOnly=!$hasTransfer && $example==='completed';
@@ -45,14 +52,14 @@ final class FormPreviewController
         $formData=$hasTransfer?[]:$examples[$example];$transferContext=null;$travelSnapshot=null;$travelContext=null;$transferError=null;$driverAccounts=[];$selectedDriverId=null;
         if ($hasTransfer) {
             try {
-                $vehicleId=$_GET['vehicle_id']??null;
+                $vehicleId=$transferQuery['vehicle_id']??null;
                 if(!is_string($vehicleId) || !ctype_digit($vehicleId) || strlen($vehicleId)>10 || (int)$vehicleId<1)throw new \InvalidArgumentException('VEHICLE_ID_INVALID');
                 $vehicles=$this->vehicleCalendar??\App\Services\VehicleCalendarFactory::create();
                 $vehicle=$vehicles->vehicle($actor,(int)$vehicleId);
                 $vehicleLabel=(string)$vehicle['label'];
                 $vehicleRegistration=VehicleRegistrationDisplay::format($vehicle['registration_number']??null,$vehicle['registration_province']??null);
                 $vehicleProvince=(string)($vehicle['registration_province']??'');
-                $rawDriver=$_GET['driver_user_id']??null;
+                $rawDriver=$transferQuery['driver_user_id']??null;
                 if(!is_string($rawDriver)||!ctype_digit($rawDriver)||strlen($rawDriver)>10||(int)$rawDriver<1)throw new \InvalidArgumentException('DRIVER_ID_INVALID');
                 $selectedDriverId=(int)$rawDriver;$driverAccounts=$vehicles->drivers($actor);$driverName=null;
                 foreach($driverAccounts as $driverAccount)if((int)$driverAccount['user_id']===$selectedDriverId){$driverName=(string)$driverAccount['display_name'];break;}
@@ -62,13 +69,13 @@ final class FormPreviewController
                 $formData=['vehicle_registration'=>$vehicleRegistration,'requester_name'=>$requesterName,'driver_name'=>$driverName];
                 $transferContext=['vehicle_id'=>(int)$vehicleId,'driver_user_id'=>$selectedDriverId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince];
                 if($hasCalculationTransfer) {
-                    $window=BookingCalendarWindow::fromTravelQuery($_GET);
+                    $window=BookingCalendarWindow::fromTravelQuery($transferQuery);
                     if(substr($window->startLocal,0,10)<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Bangkok')))->format('Y-m-d'))throw new \InvalidArgumentException('TRAVEL_DATE_IN_PAST');
-                    $fuelType=$_GET['fuel_type']??'';
+                    $fuelType=$transferQuery['fuel_type']??'';
                     if(!is_string($fuelType) || ($fuelType!=='' && !FuelTypeCatalog::contains($fuelType)))throw new \InvalidArgumentException('FUEL_TYPE_INVALID');
-                    $travelSnapshot=TravelSnapshot::preview($_GET,$fuelType);
+                    $travelSnapshot=TravelSnapshot::preview($transferQuery,$fuelType);
                     if($travelSnapshot===null)throw new \InvalidArgumentException('TRAVEL_PREVIEW_INVALID');
-                    $travelContext=TravelSnapshot::requestContext($_GET);
+                    $travelContext=TravelSnapshot::requestContext($transferQuery);
                     $startDate=substr($window->startLocal,0,10);$endDate=substr($window->endLocal,0,10);
                     $formData=[
                         'vehicle_registration'=>$vehicleRegistration,
@@ -78,15 +85,24 @@ final class FormPreviewController
                     ];
                     $transferContext=['vehicle_id'=>(int)$vehicleId,'driver_user_id'=>$selectedDriverId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince,
                         'origin'=>$travelSnapshot['origin'],'start'=>$window->startLocal,'end'=>$window->endLocal];
-                } elseif(isset($_GET['start'],$_GET['end'],$_GET['origin'],$_GET['destination'],$_GET['origin_lat'],$_GET['origin_lng'],$_GET['destination_lat'],$_GET['destination_lng'])) {
-                    $window=BookingCalendarWindow::fromTravelQuery($_GET);
-                    foreach(['origin_lat'=>[-90,90],'destination_lat'=>[-90,90],'origin_lng'=>[-180,180],'destination_lng'=>[-180,180]] as $key=>[$min,$max]) { $v=$_GET[$key]; if(!is_string($v)||!is_numeric($v)||(float)$v<$min||(float)$v>$max) throw new \InvalidArgumentException('LOCATION_INVALID'); }
+                } elseif(isset($transferQuery['start'],$transferQuery['end'],$transferQuery['origin'],$transferQuery['destination'])
+                    && !array_key_exists('origin_lat',$transferQuery) && !array_key_exists('origin_lng',$transferQuery)
+                    && !array_key_exists('destination_lat',$transferQuery) && !array_key_exists('destination_lng',$transferQuery)) {
+                    $window=BookingCalendarWindow::fromTravelQuery($transferQuery);
                     if(substr($window->startLocal,0,10)<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Bangkok')))->format('Y-m-d'))throw new \InvalidArgumentException('CALENDAR_DATE_IN_PAST');
-                    $origin=self::transferLocation($_GET['origin'],$_GET['origin_source']??null,160); $destination=self::transferLocation($_GET['destination'],$_GET['destination_source']??null,500);
-                    $travelContext=TravelSnapshot::requestContext($_GET);
+                    $origin=self::transferLocation($transferQuery['origin'],'named',160);$destination=self::transferLocation($transferQuery['destination'],'named',500);
+                    $formData=['vehicle_registration'=>$vehicleRegistration,'destination'=>$destination,'pickup_location'=>$origin,'departure_date'=>self::thaiDate(substr($window->startLocal,0,10)),'departure_time'=>substr($window->startLocal,11,5),'return_date'=>self::thaiDate(substr($window->endLocal,0,10)),'return_time'=>substr($window->endLocal,11,5)];
+                    $transferContext=['vehicle_id'=>(int)$vehicleId,'driver_user_id'=>$selectedDriverId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince,'origin'=>$origin,'start'=>$window->startLocal,'end'=>$window->endLocal];
+                } elseif(isset($transferQuery['start'],$transferQuery['end'],$transferQuery['origin'],$transferQuery['destination'],$transferQuery['origin_lat'],$transferQuery['origin_lng'],$transferQuery['destination_lat'],$transferQuery['destination_lng'])) {
+                    $window=BookingCalendarWindow::fromTravelQuery($transferQuery);
+                    foreach(['origin_lat'=>[-90,90],'destination_lat'=>[-90,90],'origin_lng'=>[-180,180],'destination_lng'=>[-180,180]] as $key=>[$min,$max]) { $v=$transferQuery[$key]; if(!is_string($v)||!is_numeric($v)||(float)$v<$min||(float)$v>$max) throw new \InvalidArgumentException('LOCATION_INVALID'); }
+                    if(substr($window->startLocal,0,10)<(new \DateTimeImmutable('now',new \DateTimeZone('Asia/Bangkok')))->format('Y-m-d'))throw new \InvalidArgumentException('CALENDAR_DATE_IN_PAST');
+                    $origin=self::transferLocation($transferQuery['origin'],$transferQuery['origin_source']??null,160); $destination=self::transferLocation($transferQuery['destination'],$transferQuery['destination_source']??null,500);
+                    $travelContext=TravelSnapshot::requestContext($transferQuery);
                     $formData=['vehicle_registration'=>$vehicleRegistration,'destination'=>$destination,'departure_date'=>self::thaiDate(substr($window->startLocal,0,10)),'departure_time'=>substr($window->startLocal,11,5),'return_date'=>self::thaiDate(substr($window->endLocal,0,10)),'return_time'=>substr($window->endLocal,11,5)];
                     $transferContext=['vehicle_id'=>(int)$vehicleId,'driver_user_id'=>$selectedDriverId,'vehicle_label'=>$vehicleLabel,'vehicle_registration'=>$vehicleRegistration,'vehicle_province'=>$vehicleProvince,'origin'=>$origin,'start'=>$window->startLocal,'end'=>$window->endLocal];
                 } else throw new \InvalidArgumentException('TRANSFER_SELECTION_REQUIRED');
+                $formData = array_replace($formData, self::actualReturnFields($window->endLocal));
                 $formData['requester_name'] = $requesterName;
                 $formData['driver_name'] = $driverName;
             } catch (\InvalidArgumentException) {
@@ -94,6 +110,12 @@ final class FormPreviewController
             } catch (\Throwable) {
                 http_response_code(422);$formData=[];$travelSnapshot=null;$transferContext=null;$travelContext=null;$transferError='ข้อมูลรถ วันเวลา หรือสถานที่ไม่ถูกต้อง โปรดกลับไปเลือกข้อมูลใหม่';
             }
+        }
+        if($hasTransfer && $transferError===null && $calendarTransfer!==null){
+            $formData=array_replace($formData,$calendarTransfer['fields']);
+        }
+        if($hasTransfer && $transferError===null){
+            $formData['document_number_prefix']='รอออกเลข';$formData['request_number_suffix']='';
         }
         // Approval fields are fixture-owned, never URL-owned, and are omitted for roles without decision authority.
         if(!$formPermissions['section3'])foreach(self::SECTION3_FIELDS as $key)$formData[$key]='';
@@ -103,10 +125,20 @@ final class FormPreviewController
             $submissionKey=bin2hex(random_bytes(32));
             $_SESSION['booking_submission_keys'][$submissionKey]=time();
             $_SESSION['booking_submission_keys']=array_slice($_SESSION['booking_submission_keys'],-20,null,true);
+            if($calendarTransfer!==null && is_string($calendarTransfer['application_date']??null)){
+                $_SESSION['calendar_submission_dates'][$submissionKey]=$calendarTransfer['application_date'];
+                $_SESSION['calendar_submission_dates']=array_slice($_SESSION['calendar_submission_dates'],-20,null,true);
+            }
         }
         $draft = $_SESSION['request_form_draft'][$actor->userId] ?? null;
         $draftVersion = (int)($draft['version'] ?? 0);
-        if (!$exampleReadOnly && isset($_GET['resume']) && $draft && !$transferError) {
+        if($calendarTransfer!==null && $draftVersion>(int)($calendarTransfer['baseline_draft_version']??$draftVersion) && is_array($draft['fields']??null)){
+            $formData=array_replace($formData,$draft['fields']);
+        }
+        if($submissionKey!=='' && isset($transferQuery['resume']) && is_string($draft['application_date']??null)){
+            $_SESSION['calendar_submission_dates'][$submissionKey]=$draft['application_date'];
+        }
+        if (!$exampleReadOnly && isset($transferQuery['resume']) && $draft && !$transferError) {
             $formData = array_replace($formData, $draft['fields']);
             if(is_array($draft['travel_context']??null))$travelContext=TravelSnapshot::requestContext($draft['travel_context']);
             $draftDriverId=$draft['driver_user_id']??null;
@@ -119,7 +151,10 @@ final class FormPreviewController
                 } catch (\Throwable) { $selectedDriverId=null; }
             }
         }
-        View::render('form-preview', ['draftVersion'=>$draftVersion,'draftVehicle'=>$draft['vehicle_id'] ?? '', 'driverAccounts'=>$driverAccounts,'selectedDriverId'=>$selectedDriverId,'formData'=>$formData,'example'=>$hasTransfer?'':$example,'exampleReadOnly'=>$exampleReadOnly,'transferContext'=>$transferContext,'travelSnapshot'=>$travelSnapshot,'travelContext'=>$travelContext,'transferError'=>$transferError,'formPermissions'=>$formPermissions,'documentBack'=>$policy->landingPath($actor->roles),'submissionGateOpen'=>\App\Core\BookingRuntimeFeature::submissionEnabled(),'canClearSessionDraft'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.draft.clear_own') && $draftVersion>0 && !$exampleReadOnly,'csrfToken'=>$csrfToken,'submissionKey'=>$submissionKey]);
+        if($hasTransfer && $transferError===null && isset($driverName)){
+            $formData['driver_name']=$driverName;
+        }
+        View::render('form-preview', ['draftVersion'=>$draftVersion,'draftVehicle'=>$draft['vehicle_id'] ?? '', 'driverAccounts'=>$driverAccounts,'selectedDriverId'=>$selectedDriverId,'formData'=>$formData,'example'=>$hasTransfer?'':$example,'exampleReadOnly'=>$exampleReadOnly,'transferContext'=>$transferContext,'travelSnapshot'=>$travelSnapshot,'travelContext'=>$travelContext,'transferError'=>$transferError,'formPermissions'=>$formPermissions,'documentBack'=>$policy->landingPath($actor->roles),'calendarTransferActive'=>$calendarTransfer!==null,'submissionGateOpen'=>\App\Core\BookingRuntimeFeature::submissionEnabled(),'canClearSessionDraft'=>(new AuthorizationPolicy())->allows($actor->roles,'booking.draft.clear_own') && $draftVersion>0 && !$exampleReadOnly,'csrfToken'=>$csrfToken,'submissionKey'=>$submissionKey]);
     }
 
     public function saveDraft(AuthenticatedPrincipal $actor): void
@@ -144,7 +179,9 @@ final class FormPreviewController
             $available=false;foreach($vehicles->drivers($actor) as $driver)if((int)$driver['user_id']===$driverId){$available=true;break;}
             if(!$available)throw new \InvalidArgumentException();
         } catch (\InvalidArgumentException|\RuntimeException) { http_response_code(422); return; }
-        $_SESSION['request_form_draft'][$actor->userId] = ['fields'=>$fields, 'vehicle_id'=>$vehicle, 'driver_user_id'=>$driverId, 'travel_context'=>$travelContext, 'version'=>$current+1];
+        $key=$_POST['submission_key']??null;
+        $trustedDate=is_string($key)?($_SESSION['calendar_submission_dates'][$key]??null):null;
+        $_SESSION['request_form_draft'][$actor->userId] = ['fields'=>$fields, 'vehicle_id'=>$vehicle, 'driver_user_id'=>$driverId, 'travel_context'=>$travelContext, 'application_date'=>is_string($trustedDate)?$trustedDate:null, 'version'=>$current+1];
         header('Content-Type: application/json');
         echo json_encode(['version'=>$current+1], JSON_THROW_ON_ERROR);
     }
@@ -200,5 +237,14 @@ final class FormPreviewController
         if(!$parsed || $parsed->format('Y-m-d')!==$date)throw new \InvalidArgumentException('TRAVEL_DATE_INVALID');
         $months=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
         return $parsed->format('j').' '.$months[(int)$parsed->format('n')-1].' '.((int)$parsed->format('Y')+543);
+    }
+
+    private static function actualReturnFields(string $endLocal): array
+    {
+        $end=\DateTimeImmutable::createFromFormat('!Y-m-d\TH:i',$endLocal,new \DateTimeZone('Asia/Bangkok'));
+        if(!$end || $end->format('Y-m-d\TH:i')!==$endLocal)throw new \InvalidArgumentException('CALENDAR_DATE_INVALID');
+        $months=[1=>'มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+        return ['actual_return_day'=>$end->format('j'),'actual_return_month'=>$months[(int)$end->format('n')],
+            'actual_return_year'=>(string)((int)$end->format('Y')+543),'actual_return_time'=>$end->format('H:i')];
     }
 }

@@ -17,6 +17,6 @@ final class RequesterBookingReadGrantPlan
     public static function supplementalSql(): string
     {
         $columns=implode(', ',array_map(static fn(string $column):string=>'`'.$column.'`',self::COLUMNS));
-        return "GRANT SELECT ({$columns}) ON `up_van_booking_test`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'";
+        return "GRANT SELECT ({$columns}) ON `" . RuntimeDatabase::name() . "`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'";
     }
 }

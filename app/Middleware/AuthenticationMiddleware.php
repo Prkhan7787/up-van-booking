@@ -7,6 +7,7 @@ use App\Contracts\AuthRepository;
 use App\Core\AuthenticationRequiredException;
 use App\Core\SessionManager;
 use App\Models\AuthenticatedPrincipal;
+use App\Services\CamsSessionRevalidator;
 
 final class AuthenticationMiddleware
 {
@@ -14,6 +15,7 @@ final class AuthenticationMiddleware
         private readonly AuthRepository $repository,
         private readonly SessionManager $sessions,
         private readonly AuthEventLogger $events,
+        private readonly ?CamsSessionRevalidator $camsRevalidator = null,
     ) {}
 
     public function principal(): ?AuthenticatedPrincipal
@@ -26,7 +28,12 @@ final class AuthenticationMiddleware
             $this->sessions->invalidateAuthentication();
             return null;
         }
-        return new AuthenticatedPrincipal($state->userId, $state->authVersion, $state->roles);
+        if (($_SESSION['auth_provider']??null)==='microsoft_cams') {
+            if ($this->camsRevalidator===null) { $this->sessions->invalidateAuthentication(); return null; }
+            $forceCamsCheck=strtoupper((string)($_SERVER['REQUEST_METHOD']??'GET'))==='POST';
+            if (!$this->camsRevalidator->revalidate($state,$forceCamsCheck)) return null;
+        }
+        return new AuthenticatedPrincipal($state->userId, $state->authVersion, $state->roles, $state->displayName);
     }
 
     public function requireAuthenticated(): AuthenticatedPrincipal

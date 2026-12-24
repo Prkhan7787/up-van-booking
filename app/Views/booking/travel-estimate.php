@@ -24,7 +24,7 @@ $travelWindow=static function(array $row):string {
         <p class="text-xs text-slate-500">ข้อมูลจากคำร้องที่เลือก · ไม่แก้ไขคำร้องต้นฉบับ</p>
     </header>
     <div class="travel-estimate-controls mt-3">
-        <form method="get" action="/bookings/travel-estimate" class="min-w-0">
+        <form method="get" action="<?= e(app_base()) ?>/bookings/travel-estimate" class="min-w-0">
             <label for="travel-request-select" class="block text-sm font-bold text-slate-700">เลือกคำร้อง</label>
             <select id="travel-request-select" name="request_id" aria-label="เลือกคำร้องที่ต้องการคำนวณค่าเดินทาง" class="mt-1.5 h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-sm focus:border-up focus:ring-2 focus:ring-up-200">
                 <option value="">เลือกคำร้อง</option>
@@ -33,7 +33,7 @@ $travelWindow=static function(array $row):string {
                 <?php endforeach; ?>
             </select>
         </form>
-        <form method="get" action="/bookings/document" class="w-full sm:w-auto sm:shrink-0">
+        <form method="get" action="<?= e(app_base()) ?>/bookings/document" class="w-full sm:w-auto sm:shrink-0">
             <input type="hidden" name="id" value="<?= e($selectedRequestId>0?(string)$selectedRequestId:'') ?>">
             <button id="travel-open-request" type="submit" class="travel-estimate-open h-12 w-full whitespace-nowrap rounded-xl bg-up px-5 font-bold text-white hover:bg-up-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"<?= $selectedRequestId>0?'':' disabled' ?>>เปิดคำร้อง</button>
         </form>
@@ -72,7 +72,7 @@ $travelWindow=static function(array $row):string {
                 <svg class="mt-0.5 size-5 shrink-0 text-red-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 10.2c0 5.2-7 10.2-7 10.2S5 15.4 5 10.2a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/></svg>
                 <div class="min-w-0 flex-1">
                     <h3 class="text-sm font-bold text-slate-900">ปลายทาง</h3>
-                    <p class="travel-location-name mt-2 break-words text-sm leading-5 text-slate-700"><?= e($destinationLabel) ?: 'ไม่มีข้อมูลปลายทางที่บันทึกไว้' ?></p>
+                    <p class="travel-location-name mt-2 break-words text-sm leading-5 text-slate-700"><?= e($destinationLabel) ?: (isset($routeData['destination']) ? 'จุดที่เลือกบนแผนที่' : 'ไม่มีข้อมูลปลายทางที่บันทึกไว้') ?></p>
                     <p id="travel-destination-location" class="mt-1 break-words text-xs text-slate-500" aria-live="polite"><?= e($destinationCoordinates) ?></p>
                 </div>
             </div>
@@ -144,4 +144,4 @@ $travelWindow=static function(array $row):string {
 </section>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" referrerpolicy="strict-origin-when-cross-origin">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
-<script src="/assets/travel-estimate.js" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>
+<script src="<?= e(app_base()) ?>/assets/travel-estimate.js?v=travel-route-20261218-1" defer<?= isset($_SERVER['TRAVEL_MAP_NONCE']) ? ' nonce="'.e($_SERVER['TRAVEL_MAP_NONCE']).'"' : '' ?>></script>

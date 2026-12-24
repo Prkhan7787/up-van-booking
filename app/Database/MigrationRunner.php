@@ -131,7 +131,14 @@ final class MigrationRunner
         if(($include007 || $include008) && $this->target!==MigrationTarget::TEST)throw new SafetyException($include008?'MIGRATION_008_TEST_TARGET_ONLY':'MIGRATION_007_TEST_TARGET_ONLY');
         if($include007 || $include008)Migration007BackupValidator::inspect((string)$backupPath,(string)$backupSha256);
         ConnectionFactory::requireMigrationApproval($this->target);
-        $plan = MigrationPlan::load($include006 || $include007 || $include008,$include007 || $include008,$include008);
+        // Keep the shared manifest/history intact. Production gets its explicit
+        // reviewed 001-004 plan; Test keeps 005 and its opt-in forward drafts.
+        if ($this->target === MigrationTarget::PRODUCTION) {
+            if ($include006 || $include007 || $include008) throw new SafetyException('TEST_ONLY_MIGRATION_FLAGS_REJECTED_FOR_PRODUCTION');
+            $plan = MigrationPlan::forTarget($this->target);
+        } else {
+            $plan = MigrationPlan::load($include006 || $include007 || $include008,$include007 || $include008,$include008);
+        }
         if ($this->target !== MigrationTarget::TEST) {
             foreach ($plan as $entry) if ($entry['version'] === Migration005VehicleValidator::VERSION) throw new SafetyException('Migration 005 is test-database only.');
         }

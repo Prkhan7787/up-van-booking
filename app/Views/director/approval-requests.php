@@ -28,7 +28,7 @@ use App\Modules\Booking\OfficerBookingDisplay;
                         <td class="max-w-52 break-words p-3"><?= e(trim((string)$row['destination']) ?: '—') ?></td>
                         <td class="p-3"><?= e(OfficerBookingDisplay::date($row['submitted_at'])) ?></td>
                         <td class="p-3 text-right">
-                            <a class="inline-flex min-h-11 items-center rounded-lg bg-up px-3 font-bold text-white hover:bg-up-900" href="/executive/documents/detail?id=<?= (int)$row['id'] ?>">ดูรายละเอียด</a>
+                            <a class="inline-flex min-h-11 items-center rounded-lg bg-up px-3 font-bold text-white hover:bg-up-900" href="<?= e(app_base()) ?>/executive/documents/detail?id=<?= (int)$row['id'] ?>">ดูรายละเอียด</a>
                         </td>
                     </tr>
                 <?php endforeach; ?>

@@ -7,7 +7,6 @@ use App\Core\AuthFeature;
 use App\Services\AuthServiceFactory;
 use App\Core\AuthRuntime;
 use App\Core\ErrorReporter;
-use App\Services\AuthorizationPolicy;
 
 final class LoginController
 {
@@ -15,13 +14,13 @@ final class LoginController
 
     public function show(?\App\Models\AuthenticatedPrincipal $principal = null): void
     {
-        if ($principal !== null) { header('Location: /', true, 303); return; }
+        if ($principal !== null) { header('Location: '.app_url('/'), true, 303); return; }
         View::render('auth/login', $this->loginViewData());
     }
 
     public function login(): void
     {
-        if (!AuthFeature::testExecutionEnabled()) {
+        if (!AuthFeature::passwordLoginEnabled()) {
             http_response_code(503);
             View::render('auth/login', $this->loginViewData(['error'=>'ขณะนี้ระบบยังไม่เปิดให้เข้าสู่ระบบด้วยบัญชีภายใน กรุณาติดต่อผู้ดูแลระบบ']));
             return;
@@ -34,9 +33,8 @@ final class LoginController
             return;
         }
         try {
-            $principal = ($this->runtime ?? AuthServiceFactory::createTestRuntime())->auth->login($identifier, $password, $this->clientAddress());
-            $location = (new AuthorizationPolicy())->landingPath($principal->roles);
-            header('Location: '.$location, true, 303);
+            ($this->runtime ?? AuthServiceFactory::createSessionRuntime())->auth->login($identifier, $password, $this->clientAddress());
+            header('Location: '.app_url('/'), true, 303);
         } catch (\App\Core\AuthenticationException) {
             $this->retry(401, 'อีเมล เบอร์โทรศัพท์ หรือรหัสผ่านไม่ถูกต้อง');
         } catch (\RuntimeException $error) {
@@ -53,9 +51,9 @@ final class LoginController
 
     public function logout(): void
     {
-        if (!AuthFeature::testExecutionEnabled()) { $this->unavailable(); return; }
-        ($this->runtime ?? AuthServiceFactory::createTestRuntime())->auth->logout();
-        header('Location: /', true, 303);
+        if (!AuthFeature::passwordLoginEnabled()) { $this->unavailable(); return; }
+        ($this->runtime ?? AuthServiceFactory::createSessionRuntime())->auth->logout();
+        header('Location: '.app_url('/'), true, 303);
     }
 
     private function clientAddress(): string
@@ -75,6 +73,10 @@ final class LoginController
 
     private function loginViewData(array $extra=[]): array
     {
-        return $extra + ['testAuthEnabled'=>AuthFeature::testExecutionEnabled()];
+        $passwordEnabled=AuthFeature::passwordLoginEnabled();
+        return $extra + [
+            'testAuthEnabled'=>$passwordEnabled,
+            'microsoftLoginEnabled'=>AuthFeature::testExecutionEnabled() && \App\Services\MicrosoftOidcConfiguration::fromRuntimeEnvironment()!==null,
+        ];
     }
 }

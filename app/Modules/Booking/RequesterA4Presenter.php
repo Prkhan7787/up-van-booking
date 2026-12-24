@@ -26,6 +26,8 @@ final class RequesterA4Presenter
         $data['dropoff_time']=self::time($row['dropoff_at'] ?? null,true);
         $snapshot=A4RequestSnapshot::restore($row['a4_request_data']??null);
         $data=array_replace($data,$snapshot);
+        $data['request_number_full']=(string)($row['request_number']??'');
+        if (!$ownerView) self::fillActualReturnFromSchedule($data, $row['requested_end_at'] ?? null);
         // The optional officer annotation applies only to the printed document.
         $data['vehicle_registration']=A4RequestSnapshot::registrationText($row['a4_request_data'] ?? null) ?? (!empty($row['requested_vehicle_id'])
             ?VehicleRegistrationDisplay::format($row['requested_vehicle_registration']??null,$row['requested_vehicle_province']??null):'');
@@ -58,6 +60,64 @@ final class RequesterA4Presenter
         $data[$prefix.'_year']=(string)((int)$date->format('Y')+543);
     }
     private static function time(mixed $value,bool $utc): string {return self::parse($value,$utc)?->format('H:i') ?? '';}
+
+    /** Existing requests may have blank actual-return fields; use the persisted trip end as their default. */
+    private static function fillActualReturnFromSchedule(array &$data, mixed $requestedEndAt): void
+    {
+        $end = self::parse($requestedEndAt, true);
+        if ($end === null) {
+            $end = self::parseSnapshotReturnDate($data['return_date'] ?? null);
+        }
+        if ($end === null) return;
+
+        $defaults = [
+            'actual_return_day' => $end->format('j'),
+            'actual_return_month' => self::MONTHS[(int)$end->format('n')],
+            'actual_return_year' => (string)((int)$end->format('Y') + 543),
+        ];
+        $scheduledTime = self::parse($requestedEndAt, true)?->format('H:i');
+        if ($scheduledTime === null) {
+            $savedTime = $data['return_time'] ?? null;
+            $scheduledTime = is_string($savedTime) && preg_match('/\\A(?:[01]\\d|2[0-3]):[0-5]\\d\\z/D', $savedTime) === 1
+                ? $savedTime : null;
+        }
+        if ($scheduledTime !== null) $defaults['actual_return_time'] = $scheduledTime;
+
+        foreach ($defaults as $field => $value) {
+            $current = $data[$field] ?? '';
+            if (!is_string($current) || trim($current) === '') $data[$field] = $value;
+        }
+    }
+
+    /** Read the trip-end date from older A4 snapshots when the booking timestamp is absent. */
+    private static function parseSnapshotReturnDate(mixed $value): ?DateTimeImmutable
+    {
+        if (!is_string($value) || trim($value) === '') return null;
+        $value = trim($value);
+        $year = $month = $day = null;
+        if (preg_match('/\\A([0-3]?\\d)\\s+([^\\s]+)\\s+(\\d{4})\\z/uD', $value, $matches) === 1) {
+            $day = (int)$matches[1];
+            $month = array_search($matches[2], self::MONTHS, true);
+            $year = (int)$matches[3];
+        } elseif (preg_match('/\\A([0-3]?\\d)\\/(0?\\d|1[0-2])\\/(\\d{4})\\z/D', $value, $matches) === 1) {
+            $day = (int)$matches[1];
+            $month = (int)$matches[2];
+            $year = (int)$matches[3];
+        } elseif (preg_match('/\\A(\\d{4})-(0?\\d|1[0-2])-([0-3]?\\d)\\z/D', $value, $matches) === 1) {
+            $year = (int)$matches[1];
+            $month = (int)$matches[2];
+            $day = (int)$matches[3];
+        }
+        if (!is_int($day) || !is_int($month) || !is_int($year) || $month < 1 || $month > 12) return null;
+        if ($year > 2400) $year -= 543;
+        $isoDate = sprintf('%04d-%02d-%02d', $year, $month, $day);
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $isoDate, new DateTimeZone('Asia/Bangkok'));
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+            || $date->format('Y-m-d') !== $isoDate) return null;
+        return $date;
+    }
+
     private static function parse(mixed $value,bool $utc): ?DateTimeImmutable
     {
         if (!is_string($value) || $value==='') return null;

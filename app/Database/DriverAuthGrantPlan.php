@@ -29,7 +29,7 @@ final class DriverAuthGrantPlan
     public static function grantSql(): array
     {
         $base = AuthRuntimeGrantPlan::grantSql(false);
-        $schema = 'up_van_booking_test';
+        $schema = RuntimeDatabase::name();
         $account = "'up_van_auth_test'@'127.0.0.1'";
         return [...$base,
             "GRANT SELECT (`display_name`, `nickname`) ON `{$schema}`.`users` TO {$account}",

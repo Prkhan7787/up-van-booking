@@ -8,7 +8,7 @@ $primaryRole=$orderedRoles[0] ?? '';
 $originalRoles=e(json_encode($row['roles'],JSON_THROW_ON_ERROR));
 $roleLabelJson=e(json_encode(App\Services\RoleLabels::ALL,JSON_THROW_ON_ERROR));
 ?>
-<form action="/admin/users" method="post" data-admin-confirm="เปลี่ยนบทบาทหลัก" data-primary-role-editor data-original-roles="<?= $originalRoles ?>" data-role-labels="<?= $roleLabelJson ?>">
+<form action="<?= e(app_base()) ?>/admin/users" method="post" data-admin-confirm="เปลี่ยนบทบาทหลัก" data-primary-role-editor data-original-roles="<?= $originalRoles ?>" data-role-labels="<?= $roleLabelJson ?>">
     <input type="hidden" name="_token" value="<?= e(App\Core\Csrf::token()) ?>"><input type="hidden" name="action" value="primary_role"><input type="hidden" name="user_id" value="<?= e((string)$row['id']) ?>"><input type="hidden" name="auth_version" value="<?= e((string)$row['auth_version']) ?>"><input type="hidden" name="previous_role" value="<?= e($primaryRole) ?>">
     <fieldset <?= !$roleEditorEnabled ? 'disabled' : '' ?> class="flex items-center min-w-0 gap-1">
         <legend class="sr-only"><?= e('บทบาทหลักของ '.$row['username']) ?></legend>

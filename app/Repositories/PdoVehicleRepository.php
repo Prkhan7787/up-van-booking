@@ -21,7 +21,7 @@ final class PdoVehicleRepository implements VehicleRepository
     {
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME)!=='mysql' || $db->getAttribute(PDO::ATTR_ERRMODE)!==PDO::ERRMODE_EXCEPTION || $db->getAttribute(PDO::ATTR_EMULATE_PREPARES)!==false) throw new \RuntimeException('VEHICLE_PDO_REJECTED');
         $identity=$db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
-        if (($identity['db_name'] ?? '')!=='up_van_booking_test' || ($identity['account_name'] ?? '')!=='up_van_auth_test@127.0.0.1') throw new \RuntimeException('VEHICLE_TARGET_REJECTED');
+        if (($identity['db_name'] ?? '')!==\App\Database\RuntimeDatabase::name() || ($identity['account_name'] ?? '')!=='up_van_auth_test@127.0.0.1') throw new \RuntimeException('VEHICLE_TARGET_REJECTED');
         $provinceProbe=RuntimeColumnProbe::inspect($db,'vehicles','registration_province');
         // Vehicle CRUD's Migration 005 projection is the stable baseline. Use
         // the optional field only when its existence and SELECT access are proven.
@@ -42,7 +42,7 @@ final class PdoVehicleRepository implements VehicleRepository
         );
         if ($result['status']!=='PASS') throw new \RuntimeException('VEHICLE_GRANTS_REJECTED');
         $q=$db->prepare("SELECT INDEX_NAME, COLUMN_NAME, SEQ_IN_INDEX, NON_UNIQUE FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA=:schema AND TABLE_NAME='vehicles' AND INDEX_NAME IN ('uq_vehicle_registration','uq_vehicle_registration_number') ORDER BY INDEX_NAME, SEQ_IN_INDEX");
-        $q->execute(['schema'=>'up_van_booking_test']);
+        $q->execute(['schema'=>\App\Database\RuntimeDatabase::name()]);
         $indexes=array_map(static fn(array $r):array=>[(string)$r['INDEX_NAME'],(string)$r['COLUMN_NAME'],(int)$r['SEQ_IN_INDEX'],(int)$r['NON_UNIQUE']],$q->fetchAll(PDO::FETCH_ASSOC));
         VehicleSchemaValidator::assertRegistrationOnly($provinceColumnCount,$indexes);
     }
@@ -53,7 +53,7 @@ final class PdoVehicleRepository implements VehicleRepository
     private static function columnShape(PDO $db,string $table,string $column): array
     {
         $q=$db->prepare('SELECT COLUMN_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=:schema AND TABLE_NAME=:table AND COLUMN_NAME=:column');
-        $q->execute(['schema'=>'up_van_booking_test','table'=>$table,'column'=>$column]);$row=$q->fetch(PDO::FETCH_ASSOC);
+        $q->execute(['schema'=>\App\Database\RuntimeDatabase::name(),'table'=>$table,'column'=>$column]);$row=$q->fetch(PDO::FETCH_ASSOC);
         if(!is_array($row))throw new \RuntimeException('VEHICLE_COLUMN_METADATA_UNAVAILABLE');
         return [(string)$row['COLUMN_TYPE'],(string)$row['IS_NULLABLE']];
     }

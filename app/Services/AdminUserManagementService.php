@@ -51,6 +51,7 @@ final class AdminUserManagementService
             $target=$this->users->findUser($targetId);
             if($target===null || ($target['deleted_at']??null)!==null || (int)$target['auth_version']!==$version) throw new AdminUserInputException('ข้อมูลบัญชีเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่');
             if (in_array('admin',$target['roles'],true) && !$this->isAdmin($actor)) throw new AuthorizationException();
+            if ($target['roles']!==['driver']) throw new AdminUserInputException('บัญชีบุคลากรเข้าสู่ระบบด้วย Microsoft 365 จึงไม่มีรหัสผ่านให้รีเซ็ต');
             $this->users->setPasswordHash($targetId,$hash);
             $this->users->bumpAuthVersion($targetId);
             $this->users->audit($actor->userId,'admin.user.password_reset',$targetId,['auth_version_before'=>$version,'auth_version_after'=>$version+1]);
@@ -71,10 +72,11 @@ final class AdminUserManagementService
         $name=$title.' '.$firstName.' '.$lastName;
         $nameLength=function_exists('mb_strlen')?mb_strlen($name,'UTF-8'):preg_match_all('/./us',$name);
         if ($nameLength===false || $nameLength>150) throw new AdminUserInputException('ชื่อ-นามสกุลยาวเกินกำหนด');
-        $role=$data['role'] ?? 'requester';
-        if (!is_string($role) || !in_array($role,self::CREATION_ROLES,true) || array_key_exists('roles',$data)) throw new AdminUserInputException('กรุณาเลือกบทบาทที่ระบบรองรับ');
-        if ($role==='admin' && !$this->isAdmin($actor)) throw new AuthorizationException();
-        if ($role==='driver' && !$this->driverCreationEnabled) throw new AdminUsersUnavailableException();
+        // Staff accounts are created automatically on first Microsoft 365 sign-in, with roles from CAMS.
+        // Only driver accounts (password sign-in) are created here.
+        $role=$data['role'] ?? 'driver';
+        if ($role!=='driver' || array_key_exists('roles',$data)) throw new AdminUserInputException('สร้างได้เฉพาะบัญชีพนักงานขับรถ บัญชีบุคลากรจะถูกสร้างอัตโนมัติเมื่อเข้าสู่ระบบด้วย Microsoft 365 และกำหนดสิทธิ์ที่ CAMS');
+        if (!$this->driverCreationEnabled) throw new AdminUsersUnavailableException();
         $loginType=$data['login_type'] ?? 'email';
         if (!is_string($loginType) || !in_array($loginType,['email','phone'],true)) throw new AdminUserInputException('กรุณาเลือกประเภทข้อมูลเข้าสู่ระบบ');
         $email=null; $phone=null;
@@ -181,6 +183,9 @@ final class AdminUserManagementService
             if (($roles!==null || $primaryChange!==null) && in_array('driver',$target['roles'],true)) {
                 throw new AdminUserInputException('บัญชีพนักงานขับรถใช้บทบาทพนักงานขับรถเท่านั้น');
             }
+            if ($roles!==null || $primaryChange!==null) {
+                throw new AdminUserInputException('สิทธิ์ของบุคลากรกำหนดที่ระบบ CAMS และจะอัปเดตเมื่อผู้ใช้เข้าสู่ระบบครั้งถัดไป');
+            }
             if ($primaryChange!==null) {
                 if (array_diff($target['roles'],self::ROLES)!==[]) throw new AdminUserInputException('พบบทบาทที่ระบบไม่รู้จัก กรุณาตรวจสอบก่อนเปลี่ยนสิทธิ์');
                 if (count($target['roles'])!==1) throw new AdminUserInputException('บัญชีมีหลายบทบาทหรือไม่มีบทบาท กรุณาตรวจสอบก่อนเปลี่ยนสิทธิ์');
@@ -213,6 +218,10 @@ final class AdminUserManagementService
             $this->manager($actor);
             $target=$this->users->findUser($targetId);
             if ($target===null || ($target['deleted_at']??null)!==null || (int)$target['auth_version']!==$version) throw new AdminUserInputException('ข้อมูลบัญชีเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่');
+            $targetRoles=array_map(static fn($role): string => strtolower(trim((string)$role)),(array)($target['roles'] ?? []));
+            sort($targetRoles,SORT_STRING);
+            if ($targetRoles!==['driver']) throw new AdminUserInputException('Only accounts with the driver role may be deleted here.');
+
             $targetAdmin=in_array('admin',$target['roles'],true);
             if ($targetAdmin && !$this->isAdmin($actor)) throw new AuthorizationException();
 

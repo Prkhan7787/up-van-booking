@@ -1,0 +1,64 @@
+.van-page { display:grid; grid-template-columns:56% 44%; min-height:100vh; min-height:100svh; color:#230c2c; background:white }
+.van-banner {
+  position:relative; overflow:hidden; color:#480961;
+  background:#ecd8fc url(images/upili-van.webp) center / cover no-repeat;
+}
+.van-brand { position:absolute; top:8%; left:10%; font-weight:800; line-height:1.15; text-shadow:0 1px 6px #fff9 }
+.van-brand a { font:900 min(4vw,7vh)/1.1 Arial,sans-serif }
+.van-brand a::after, #login-title::after { content:""; display:block; width:1.5em; height:.105em; background:#e6aa16; margin-top:.18em }
+.van-brand h1 { font-size:min(4.15vw,7.4vh); font-weight:800; margin:.45em 0 .16em }
+.van-brand p { font-size:min(1.78vw,3.1vh); line-height:1.5 }
+.van-panel { display:grid; align-items:center; padding:36px 10% }
+.van-content { width:100%; max-width:580px; margin:auto; font-size:clamp(16px,1.45vw,24px) }
+#login-title { font-size:2.4em; font-weight:800; line-height:1.3; margin-bottom:.6em }
+.van-content form { display:grid; gap:1.45em }
+.van-content label { font-size:1em; font-weight:700; line-height:1.45 }
+.van-field { position:relative; display:flex; align-items:center }
+.van-field svg { width:1.35em; fill:none; stroke:currentColor; stroke-width:1.55; stroke-linecap:round; color:#736d79 }
+.van-field > svg { position:absolute; left:.85em; pointer-events:none }
+.van-field input { padding:0 2.7em; height:3em; border-color:#aba6b1; font-size:1em }
+.van-field input:focus { border-color:#79289b }
+.van-field button { position:absolute; right:0; width:3em; height:100%; display:grid; place-items:center; cursor:pointer }
+.van-field button[aria-pressed=false] path:last-child { display:none }
+.van-submit,.van-ms { display:flex; align-items:center; justify-content:center; gap:.65em; min-height:3em; border-radius:12px; font-weight:700; text-align:center; padding:.55em; cursor:pointer }
+.van-submit { background:linear-gradient(105deg,#80249e,#591678); color:white; font-size:1.13em }
+.van-submit:enabled::after { content:"→"; font: bold 1.3em/1 Arial }
+.van-submit:hover { filter:brightness(.9) }
+.van-divider { display:flex; align-items:center; gap:1em; margin:1.15em 0; color:#726d79; font-weight:600 }
+.van-divider::before,.van-divider::after { content:""; flex:1; height:1px; background:#bab6c1 }
+.van-ms { border:1px solid #918b9b }
+.van-ms::before { content:""; width:1.34em; height:1.34em; flex:none; background:linear-gradient(white,white) center/100% 6% no-repeat,linear-gradient(white,white) center/6% 100% no-repeat,conic-gradient(#80bb00 25%,#ffb900 0 50%,#00a4ef 0 75%,#f25022 0) }
+a.van-ms:hover { background:#faf4ff }
+.van-content button:disabled { opacity:.65; cursor:default }
+@media (max-aspect-ratio: 7/5) {
+  .van-banner { background-size:100% 100% }
+}
+@media (max-width:850px), (max-aspect-ratio: 1/1) {
+  .van-page { display:block }
+  .van-banner { height:min(84vw,680px); background-size:100% auto; background-position:center 60% }
+  .van-brand { top:6%; left:8% }
+  .van-brand a { font-size:min(6vw,32px) }
+  .van-brand h1 { font-size:min(7.6vw,40px); margin:.25em 0 .08em }
+  .van-brand p { font-size:clamp(12px,3.55vw,19px) }
+  .van-panel { padding:22px 6% 32px }
+  #login-title { font-size:1.8em }
+  .van-content form { margin-top:16px; gap:16px }
+  .van-divider { margin:14px 0 }
+}
+@media (min-width:525px) and (max-width:850px), (min-width:525px) and (max-aspect-ratio:1/1) {
+  .van-banner { height:75vw; background-size:cover; background-position:center 50% }
+}
+@media (min-aspect-ratio: 19/10) and (min-width:851px) {
+  .van-banner { background-size:100% 100% }
+}
+
+
+
+/* UX review 21 Dec 2026: Microsoft 365 is the main sign-in for staff; password form is for drivers only. */
+.van-ms-block { margin-top:1.25em; display:grid; gap:.5em }
+.van-ms-primary { background:#fff; border:1.5px solid #591678; color:#2b183b; font-size:1.05em; min-height:3.2em; box-shadow:0 4px 14px rgb(89 22 120 / 12%); transition:background-color .2s, box-shadow .2s, transform .2s }
+a.van-ms-primary:hover { background:#faf4ff; box-shadow:0 6px 18px rgb(89 22 120 / 18%); transform:translateY(-1px) }
+.van-hint { margin:0; text-align:center; font-size:.85rem; color:#5b5563 }
+.van-brand a { display:inline-block; min-height:44px; padding-block:.15em }
+:where(.van-page) :where(a[href], button, input):focus-visible { outline:2px solid #591678; outline-offset:2px }
+@media (prefers-reduced-motion: reduce) { .van-ms-primary { transition:none } a.van-ms-primary:hover { transform:none } }

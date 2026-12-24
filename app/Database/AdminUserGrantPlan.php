@@ -30,18 +30,18 @@ final class AdminUserGrantPlan
     public static function supplementalSql(): array
     {
         return [
-            "GRANT SELECT (`email`, `display_name`, `created_at`), INSERT (`username`, `email`, `display_name`, `password_hash`, `is_active`), UPDATE (`display_name`, `is_active`, `auth_version`) ON `up_van_booking_test`.`users` TO 'up_van_auth_test'@'127.0.0.1'",
-            "GRANT INSERT (`user_id`, `role_id`), DELETE ON `up_van_booking_test`.`user_roles` TO 'up_van_auth_test'@'127.0.0.1'",
+            ("GRANT SELECT (`email`, `display_name`, `created_at`), INSERT (`username`, `email`, `display_name`, `password_hash`, `is_active`), UPDATE (`display_name`, `is_active`, `auth_version`) ON `".RuntimeDatabase::name()."`.`users` TO 'up_van_auth_test'@'127.0.0.1'"),
+            ("GRANT INSERT (`user_id`, `role_id`), DELETE ON `".RuntimeDatabase::name()."`.`user_roles` TO 'up_van_auth_test'@'127.0.0.1'"),
         ];
     }
 
     public static function deletionSql(): array
     {
         return [
-            "GRANT SELECT (`deleted_at`, `deleted_by`), UPDATE (`deleted_at`, `deleted_by`) ON `up_van_booking_test`.`users` TO 'up_van_auth_test'@'127.0.0.1'",
-            "GRANT SELECT (`id`, `requester_id`, `workflow_status`, `a4_request_data`, `deleted_at`) ON `up_van_booking_test`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'",
-            "GRANT SELECT (`id`, `user_id`), UPDATE (`is_active`) ON `up_van_booking_test`.`drivers` TO 'up_van_auth_test'@'127.0.0.1'",
-            "GRANT SELECT (`id`, `driver_id`, `status`) ON `up_van_booking_test`.`vehicle_assignments` TO 'up_van_auth_test'@'127.0.0.1'",
+            ("GRANT SELECT (`deleted_at`, `deleted_by`), UPDATE (`deleted_at`, `deleted_by`) ON `".RuntimeDatabase::name()."`.`users` TO 'up_van_auth_test'@'127.0.0.1'"),
+            ("GRANT SELECT (`id`, `requester_id`, `workflow_status`, `a4_request_data`, `deleted_at`) ON `".RuntimeDatabase::name()."`.`booking_requests` TO 'up_van_auth_test'@'127.0.0.1'"),
+            ("GRANT SELECT (`id`, `user_id`), UPDATE (`is_active`) ON `".RuntimeDatabase::name()."`.`drivers` TO 'up_van_auth_test'@'127.0.0.1'"),
+            ("GRANT SELECT (`id`, `driver_id`, `status`) ON `".RuntimeDatabase::name()."`.`vehicle_assignments` TO 'up_van_auth_test'@'127.0.0.1'"),
         ];
     }
 
@@ -60,8 +60,8 @@ final class AdminUserGrantPlan
     public static function driverCreationSql(): array
     {
         return [
-            "GRANT INSERT (`nickname`) ON `up_van_booking_test`.`users` TO 'up_van_auth_test'@'127.0.0.1'",
-            "GRANT SELECT (`id`, `staff_code`, `is_active`, `user_id`), INSERT (`staff_code`, `display_name`, `contact_phone`, `is_active`, `user_id`, `created_by`, `updated_by`), UPDATE (`user_id`) ON `up_van_booking_test`.`drivers` TO 'up_van_auth_test'@'127.0.0.1'",
+            ("GRANT INSERT (`nickname`) ON `".RuntimeDatabase::name()."`.`users` TO 'up_van_auth_test'@'127.0.0.1'"),
+            ("GRANT SELECT (`id`, `staff_code`, `is_active`, `user_id`), INSERT (`staff_code`, `display_name`, `contact_phone`, `is_active`, `user_id`, `created_by`, `updated_by`), UPDATE (`user_id`) ON `".RuntimeDatabase::name()."`.`drivers` TO 'up_van_auth_test'@'127.0.0.1'"),
         ];
     }
 }

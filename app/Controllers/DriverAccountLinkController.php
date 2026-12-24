@@ -16,7 +16,7 @@ final class DriverAccountLinkController
     {
         try {
             $options = ($this->links ?? DriverFeatureFactory::accountLinks())->options($actor);
-            View::renderWithWorkspaceLayout('admin/driver-account-links', ['pageTitle'=>'ผูกบัญชีพนักงานขับรถ','activeNav'=>'driver-links','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'drivers'=>$options['drivers'],'accounts'=>$options['accounts'],'notice'=>(($_GET['linked'] ?? null)==='1'),'error'=>null]);
+            View::renderWithWorkspaceLayout('admin/driver-account-links', ['pageTitle'=>'ผูกบัญชีพนักงานขับรถ','activeNav'=>'driver-links','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName,'drivers'=>$options['drivers'],'accounts'=>$options['accounts'],'notice'=>(($_GET['linked'] ?? null)==='1'),'error'=>null]);
         } catch (\Throwable) { $this->unavailable(); }
     }
 
@@ -27,12 +27,12 @@ final class DriverAccountLinkController
             $driverId = self::id($_POST['driver_id'] ?? null);
             $userId = self::id($_POST['user_id'] ?? null);
             ($this->links ?? DriverFeatureFactory::accountLinks())->link($actor, $driverId, $userId, ($_POST['staff_verified'] ?? null)==='1');
-            header('Location: /admin/driver-account-links?linked=1', true, 303);
+            header('Location: '.app_url('/admin/driver-account-links?linked=1'), true, 303);
         } catch (\InvalidArgumentException|\DomainException) {
             http_response_code(422);
             try {
                 $options = ($this->links ?? DriverFeatureFactory::accountLinks())->options($actor);
-                View::renderWithWorkspaceLayout('admin/driver-account-links', ['pageTitle'=>'ผูกบัญชีพนักงานขับรถ','activeNav'=>'driver-links','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'drivers'=>$options['drivers'],'accounts'=>$options['accounts'],'notice'=>false,'error'=>'ข้อมูลเปลี่ยนแปลงหรือไม่ผ่านเงื่อนไข กรุณาตรวจสอบและโหลดหน้าใหม่']);
+                View::renderWithWorkspaceLayout('admin/driver-account-links', ['pageTitle'=>'ผูกบัญชีพนักงานขับรถ','activeNav'=>'driver-links','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName,'drivers'=>$options['drivers'],'accounts'=>$options['accounts'],'notice'=>false,'error'=>'ข้อมูลเปลี่ยนแปลงหรือไม่ผ่านเงื่อนไข กรุณาตรวจสอบและโหลดหน้าใหม่']);
             } catch (\Throwable) { $this->unavailable(); }
         } catch (\Throwable) { $this->unavailable(); }
     }

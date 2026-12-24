@@ -11,7 +11,7 @@
             <?php if ($accounts === []): ?><p class="mt-3 text-sm text-slate-600">ไม่มีรายการที่พร้อมให้ผูก</p><?php else: ?><ul class="mt-3 space-y-2 text-sm"><?php foreach ($accounts as $account): ?><li class="rounded-lg bg-slate-50 p-3"><strong><?= e((string)$account['display_name']) ?></strong> (<?= e((string)$account['nickname']) ?>)<span class="ml-2 text-slate-600">เบอร์ <?= e((string)$account['phone_masked']) ?></span><span class="ml-2 text-xs text-slate-500">ID <?= e((string)$account['id']) ?></span></li><?php endforeach; ?></ul><?php endif; ?>
         </section>
     </div>
-    <form action="/admin/driver-account-links" method="post" class="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+    <form action="<?= e(app_base()) ?>/admin/driver-account-links" method="post" class="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
         <input type="hidden" name="_token" value="<?= e(App\Core\Csrf::token()) ?>">
         <h2 class="font-bold">ยืนยันรายการที่เลือก</h2>
         <div class="mt-4 grid gap-4 sm:grid-cols-2">

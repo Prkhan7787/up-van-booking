@@ -73,7 +73,7 @@ final class AdminUserManagementController
             }
         }
         View::renderWithWorkspaceLayout('admin/users',[
-            'pageTitle'=>'จัดการบัญชีผู้ใช้','activeNav'=>'admin-users','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,
+            'pageTitle'=>'จัดการบัญชีผู้ใช้','activeNav'=>'admin-users','workspaceAuthenticated'=>true,'workspaceRoles'=>$actor->roles,'workspaceDisplayName'=>$actor->displayName,
             'roles'=>$model['roles'],'accountRoleOptions'=>$roleOptions,'isAdmin'=>$isAdmin,'actionsEnabled'=>$enabled,'accountRows'=>$listing['rows'],
             'driverCreationEnabled'=>$enabled && $this->accounts->driverCreationEnabled,
             'actorId'=>$actor->userId,'search'=>$search,'selectedRole'=>$filter,
@@ -122,7 +122,7 @@ final class AdminUserManagementController
                 }
             } else throw new AdminUserInputException('การดำเนินการไม่ถูกต้อง');
             $_SESSION['admin_users_notice']=$action==='delete'?'ลบบัญชีแล้ว โดยเก็บประวัติเดิมไว้':'บันทึกการจัดการบัญชีสำเร็จ';
-            header('Location: /admin/users',true,303);
+            header('Location: '.app_url('/admin/users'),true,303);
         } catch (AdminUserInputException $error) {
             http_response_code(422); $this->renderAccounts($actor,$error->getMessage());
         } catch (AdminUsersUnavailableException) {

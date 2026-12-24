@@ -9,7 +9,7 @@ use App\Modules\Booking\BookingCalendarRepository;
 use App\Modules\Booking\BookingCalendarWindow;
 use PDO;
 
-/** Reads workflow display and availability intervals separately; excludes requester identity and trip details. */
+/** Reads workflow display and availability intervals separately; request names are included only for calendar labels. */
 final class PdoBookingCalendarRepository implements BookingCalendarRepository
 {
     private const PENDING="('submitted','under_review')";
@@ -19,7 +19,7 @@ final class PdoBookingCalendarRepository implements BookingCalendarRepository
     {
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME)!=='mysql' || $db->getAttribute(PDO::ATTR_ERRMODE)!==PDO::ERRMODE_EXCEPTION || $db->getAttribute(PDO::ATTR_EMULATE_PREPARES)!==false) throw new \RuntimeException('CALENDAR_PDO_REJECTED');
         $identity=$db->query('SELECT DATABASE() AS db_name, CURRENT_USER() AS account_name, @@GLOBAL.partial_revokes AS partial_revokes')->fetch(PDO::FETCH_ASSOC);
-        if (($identity['db_name'] ?? '')!=='up_van_booking_test' || ($identity['account_name'] ?? '')!=='up_van_auth_test@127.0.0.1') throw new \RuntimeException('CALENDAR_TARGET_REJECTED');
+        if (($identity['db_name'] ?? '')!==\App\Database\RuntimeDatabase::name() || ($identity['account_name'] ?? '')!=='up_van_auth_test@127.0.0.1') throw new \RuntimeException('CALENDAR_TARGET_REJECTED');
         $this->activeRequest = BookingSoftDelete::available($db) ? ' AND deleted_at IS NULL' : '';
         $resolved=GrantVerifier::currentUserGrants($db);
         $capability=\App\Database\BookingCapabilityGrantGuard::evaluate($resolved['grants'],BookingCalendarGrantPlan::rules(),(bool)$identity['partial_revokes'],$resolved['roles_resolved'],true);
@@ -29,7 +29,7 @@ final class PdoBookingCalendarRepository implements BookingCalendarRepository
     {
         $pending=$this->intervals('SELECT requested_start_at AS start_at, requested_end_at AS end_at FROM booking_requests WHERE workflow_status IN '.self::PENDING.$this->activeRequest.' AND requested_start_at<:month_end AND requested_end_at>:month_start ORDER BY requested_start_at LIMIT 5001',$startUtc,$endUtc);
         $confirmed=$this->intervals("SELECT starts_at AS start_at, ends_at AS end_at FROM vehicle_assignments WHERE status='active' AND starts_at<:month_end AND ends_at>:month_start ORDER BY starts_at LIMIT 5001",$startUtc,$endUtc);
-        $requests=$this->intervals("SELECT id AS booking_id, requested_start_at AS start_at, requested_end_at AS end_at, workflow_status FROM booking_requests WHERE workflow_status IN ('submitted','under_review','awaiting_assignment','assigned','completed','closed_rejected'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at>requested_start_at AND requested_start_at<:month_end AND requested_end_at>:month_start ORDER BY requested_start_at,id LIMIT 5001",$startUtc,$endUtc);
+        $requests=$this->intervals("SELECT id AS booking_id, requested_start_at AS start_at, requested_end_at AS end_at, workflow_status, requester_name FROM booking_requests WHERE workflow_status IN ('submitted','under_review','awaiting_assignment','assigned','completed','closed_rejected'){$this->activeRequest} AND requested_start_at IS NOT NULL AND requested_end_at>requested_start_at AND requested_start_at<:month_end AND requested_end_at>:month_start ORDER BY requested_start_at,id LIMIT 5001",$startUtc,$endUtc);
         return ['requests'=>$requests,'pending'=>$pending,'confirmed'=>$confirmed];
     }
     private function intervals(string $sql,string $startUtc,string $endUtc): array

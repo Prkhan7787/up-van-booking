@@ -33,15 +33,15 @@ final class BookingOfficerEditGrantPlan
         $account="'up_van_auth_test'@'127.0.0.1'";
         return [
             ...BookingOfficerReadGrantPlan::proposedSql($snapshotEnabled),
-            'GRANT SELECT (`is_active`, `passenger_capacity`) ON `up_van_booking_test`.`vehicles` TO '.$account,
-            'GRANT SELECT (`id`, `vehicle_id`, `driver_id`, `status`, `starts_at`, `ends_at`) ON `up_van_booking_test`.`vehicle_assignments` TO '.$account,
-            'GRANT SELECT (`id`, `user_id`, `is_active`), UPDATE (`user_id`) ON `up_van_booking_test`.`drivers` TO '.$account,
-            'GRANT SELECT (`display_name`, `is_active`) ON `up_van_booking_test`.`users` TO '.$account,
-            'GRANT SELECT (`user_id`, `role_id`) ON `up_van_booking_test`.`user_roles` TO '.$account,
-            'GRANT SELECT (`id`, `name`) ON `up_van_booking_test`.`roles` TO '.$account,
-            'GRANT UPDATE (`updated_by`) ON `up_van_booking_test`.`vehicles` TO '.$account,
-            'GRANT UPDATE ('.$cols(self::rules($snapshotEnabled)['tables']['booking_requests']['UPDATE']).') ON `up_van_booking_test`.`booking_requests` TO '.$account,
-            'GRANT INSERT (`user_id`, `action`, `entity_type`, `entity_id`, `metadata`) ON `up_van_booking_test`.`audit_logs` TO '.$account,
+            ('GRANT SELECT (`is_active`, `passenger_capacity`) ON `'.RuntimeDatabase::name().'`.`vehicles` TO ').$account,
+            ('GRANT SELECT (`id`, `vehicle_id`, `driver_id`, `status`, `starts_at`, `ends_at`) ON `'.RuntimeDatabase::name().'`.`vehicle_assignments` TO ').$account,
+            ('GRANT SELECT (`id`, `user_id`, `is_active`), UPDATE (`user_id`) ON `'.RuntimeDatabase::name().'`.`drivers` TO ').$account,
+            ('GRANT SELECT (`display_name`, `is_active`) ON `'.RuntimeDatabase::name().'`.`users` TO ').$account,
+            ('GRANT SELECT (`user_id`, `role_id`) ON `'.RuntimeDatabase::name().'`.`user_roles` TO ').$account,
+            ('GRANT SELECT (`id`, `name`) ON `'.RuntimeDatabase::name().'`.`roles` TO ').$account,
+            ('GRANT UPDATE (`updated_by`) ON `'.RuntimeDatabase::name().'`.`vehicles` TO ').$account,
+            'GRANT UPDATE ('.$cols(self::rules($snapshotEnabled)['tables']['booking_requests']['UPDATE']).(') ON `'.RuntimeDatabase::name().'`.`booking_requests` TO ').$account,
+            ('GRANT INSERT (`user_id`, `action`, `entity_type`, `entity_id`, `metadata`) ON `'.RuntimeDatabase::name().'`.`audit_logs` TO ').$account,
         ];
     }
 }

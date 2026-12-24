@@ -1,0 +1,196 @@
+﻿/* Choice controls for the booking details card only. Keep A4/PDF controls untouched. */
+#calendar-details-card .calendar-choice-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+}
+
+#calendar-details-card .calendar-choice {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    min-height: 68px;
+    padding: 10px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 12px;
+    background: #fff;
+    color: #1f2937;
+    font-size: 16px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+#calendar-details-card .calendar-choice:has(input:checked) {
+    border-color: #43116e;
+    background: #f3e8ff;
+}
+
+#calendar-details-card .calendar-choice:has(input:focus-visible) {
+    outline: 3px solid rgba(67, 17, 110, 0.24);
+    outline-offset: 2px;
+}
+
+#calendar-details-card .calendar-choice > span,
+#calendar-details-card .calendar-expense-option > span {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#calendar-details-card .calendar-expense-choice {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+    min-width: 0;
+    min-height: 68px;
+    padding: 0;
+    border: 1px solid #d1d5db;
+    border-radius: 12px;
+    background: #fff;
+    color: #1f2937;
+    font-size: 16px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+#calendar-details-card .calendar-expense-choice:has(input:checked) {
+    border-color: #43116e;
+    background: #f3e8ff;
+}
+
+#calendar-details-card .calendar-expense-option {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    min-height: 66px;
+    padding: 10px 12px;
+    cursor: pointer;
+}
+
+#calendar-details-card .calendar-expense-details {
+    display: block;
+    min-width: 0;
+    margin: 10px 12px;
+    font-weight: 600;
+}
+
+#calendar-details-card .calendar-expense-details[hidden] {
+    display: none;
+}
+
+#calendar-details-card .calendar-choice input[type="radio"],
+#calendar-details-card .calendar-choice input[type="checkbox"],
+#calendar-details-card .calendar-expense-option input[type="radio"],
+#calendar-details-card .calendar-expense-option input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    box-sizing: border-box;
+    display: grid;
+    place-content: center;
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    margin: 0;
+    border: 2px solid #9ca3af;
+    background: #fff;
+    color: #43116e;
+    cursor: pointer;
+}
+
+#calendar-details-card .calendar-choice input[type="radio"],
+#calendar-details-card .calendar-expense-option input[type="radio"] {
+    border-radius: 50%;
+}
+
+#calendar-details-card .calendar-choice input[type="checkbox"],
+#calendar-details-card .calendar-expense-option input[type="checkbox"] {
+    border-radius: 6px;
+}
+
+#calendar-details-card .calendar-choice input[type="radio"]::before,
+#calendar-details-card .calendar-expense-option input[type="radio"]::before {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+    transform: scale(0);
+    transition: transform 100ms ease-in-out;
+}
+
+#calendar-details-card .calendar-choice input[type="checkbox"]::before,
+#calendar-details-card .calendar-expense-option input[type="checkbox"]::before {
+    width: 7px;
+    height: 12px;
+    border: solid currentColor;
+    border-width: 0 3px 3px 0;
+    content: "";
+    transform: rotate(45deg) scale(0);
+    transform-origin: center;
+    transition: transform 100ms ease-in-out;
+}
+
+#calendar-details-card .calendar-choice input[type="radio"]:checked::before,
+#calendar-details-card .calendar-expense-option input[type="radio"]:checked::before {
+    transform: scale(1);
+}
+
+#calendar-details-card .calendar-choice input[type="checkbox"]:checked::before,
+#calendar-details-card .calendar-expense-option input[type="checkbox"]:checked::before {
+    transform: rotate(45deg) scale(1);
+}
+
+#calendar-details-card .calendar-choice input:checked,
+#calendar-details-card .calendar-expense-option input:checked {
+    border-color: #43116e;
+}
+
+#calendar-details-card .calendar-expense-option:has(input:focus-visible) {
+    outline: 3px solid rgba(67, 17, 110, 0.24);
+    outline-offset: 2px;
+}
+
+#calendar-details-card .calendar-choice-toggle {
+    color: #43116e;
+}
+
+#calendar-details-card .additional-info-card {
+    box-sizing: border-box;
+    border-color: #d1d5db;
+    background: #f8fafc;
+}
+
+#calendar-details-card .additional-info-card:has([data-additional-toggle]:checked) {
+    border-color: #43116e;
+    background: #f3e8ff;
+}
+
+#calendar-details-card .additional-info-card > .calendar-choice-toggle {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #43116e;
+}
+
+#calendar-details-card .additional-info-card > [data-additional-fields] {
+    border: 0;
+    background: transparent;
+    padding: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    #calendar-details-card .calendar-choice,
+    #calendar-details-card .calendar-choice input::before,
+    #calendar-details-card .calendar-expense-option input::before {
+        transition: none;
+    }
+}
